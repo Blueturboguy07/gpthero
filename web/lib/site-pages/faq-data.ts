@@ -50,7 +50,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
   { id: "open", q: "Can I read or change the code?", a: [
     "Yes. The web app and the engine are in the repository. The benchmark scripts are not public yet. The detector weights come from the Vanguard project (MIT license)."] },
   { id: "contact", q: "How do I report a bug or ask a question?", a: [
-    (isHosted() ? "Use the contact page. The form saves your message on GPTHero's server, and the team reads it." : "Use the contact page. The form saves your message on this computer. If you run a shared server, the admin reads it.")] },
+    "Use the bug report form of publik. The link \"Report a bug\" is at the top and at the bottom of each page. publik made GPTHero and reads each report."] },
 ];
 
 export const SHORT_FAQ = (ids: string[]) => FAQ_SECTIONS.filter((s) => ids.includes(s.id)).map((s) => ({ q: s.q, a: s.a.join(" ") }));

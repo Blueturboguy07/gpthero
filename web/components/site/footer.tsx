@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { BookOpen, Code2, Mail } from "lucide-react";
-import { FOOTER_COLUMNS } from "./nav";
+import { BookOpen, Bug, Code2 } from "lucide-react";
+import { BUG_REPORT_URL, FOOTER_COLUMNS } from "./nav";
+import { NavLink } from "./nav-link";
 import { Wordmark } from "./wordmark";
 import { isHostedClient } from "@/lib/publik/client";
 
@@ -13,9 +14,9 @@ function FooterColumnBlock({ title, links }: (typeof FOOTER_COLUMNS)[number]) {
       <ul className="flex flex-col gap-2">
         {links.map((l) => (
           <li key={l.label}>
-            <Link href={l.href} className="text-[14px] font-light leading-5 text-ink hover:underline">
+            <NavLink href={l.href} className="text-[14px] font-light leading-5 text-ink hover:underline">
               {l.label}
-            </Link>
+            </NavLink>
           </li>
         ))}
       </ul>
@@ -27,17 +28,17 @@ function FooterColumnBlock({ title, links }: (typeof FOOTER_COLUMNS)[number]) {
 export function SiteFooter() {
   const year = 2026;
 
-  // Contact column: the contact form and three icon links (no newsletter and no language list: GPTHero has neither).
+  // Last column: publik's bug report form and three icon links (no newsletter and no language list: GPTHero has neither).
   const contact = (
     <div>
-      <p className="mb-4 text-[14px] font-medium leading-5 text-ink">Contact</p>
-      <Link href="/contact-us" className="text-[14px] font-light leading-5 text-ink hover:underline">
-        Contact form
-      </Link>
+      <p className="mb-4 text-[14px] font-medium leading-5 text-ink">Report a bug</p>
+      <NavLink href={BUG_REPORT_URL} className="text-[14px] font-light leading-5 text-ink hover:underline">
+        Bug report form
+      </NavLink>
       <div className="mt-6 flex items-center gap-3 text-ink">
-        <Link href="/contact-us" aria-label="Contact" className="hover:opacity-70">
-          <Mail className="size-5" strokeWidth={1.75} />
-        </Link>
+        <NavLink href={BUG_REPORT_URL} aria-label="Report a bug" className="hover:opacity-70">
+          <Bug className="size-5" strokeWidth={1.75} />
+        </NavLink>
         <Link href="/research" aria-label="Research" className="hover:opacity-70">
           <BookOpen className="size-5" strokeWidth={1.75} />
         </Link>

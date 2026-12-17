@@ -6,7 +6,7 @@ import { isHosted } from "@/lib/publik/hosted";
 export const metadata: Metadata = { title: "Privacy policy" };
 
 // Every statement on this page follows the code (checked 2026-12-14). Change it when the code changes:
-// stores: web/lib/dashboard/server-store.ts, web/app/api/site-pages/contact/route.ts,
+// stores: web/lib/dashboard/server-store.ts,
 // engine/features/writing-studio/ws_store.py, engine/features/source-check/net.py, engine/features/site-interactive/sampler.py;
 // outside requests: engine/features/source-check/search.py, verify.py, claims.py, finder.py, plagiarism.py,
 // web/components/site-interactive/asr-worker.ts.
@@ -30,7 +30,6 @@ export default function Page() {
               <p>On the computer that runs the GPTHero web app:</p>
               <ul className={ul}>
                 <li>Dashboard scans, with their full text and results, your folders and your profile name: data/dashboard/db.json.</li>
-                <li>Notes from the contact form: data/site-pages/messages.jsonl.</li>
               </ul>
               <p>On the computer that runs the GPTHero engine:</p>
               <ul className={ul}>
@@ -65,7 +64,7 @@ export default function Page() {
         },
         { id: "children", title: "Children and schools", body: (<p>The AI scan keeps documents on the server that you run, so a school can keep student work inside its own network. The plagiarism and hallucination checks send short phrases outside (see section 4). The school is responsible for its own consent and records rules.</p>) },
         { id: "rights", title: "Your choices", body: (<p>You can delete all dashboard scans with &quot;Delete all local data&quot; in the dashboard settings. You can clear the browser storage on the cookie policy page or in your browser settings. You can delete any file in section 2 at any time. Because the project holds no data about you, there is nothing to request from it.</p>) },
-        { id: "changes", title: "Changes", body: (<p>We update this page when the software changes how it handles data. The date at the top shows the last change. Questions? <Link href="/contact-us" className="text-ink underline">Contact us</Link>.</p>) },
+        { id: "changes", title: "Changes", body: (<p>We update this page when the software changes how it handles data. The date at the top shows the last change. Questions? Use the <a href="https://publikhq.com/report?app=gpthero" className="text-ink underline">bug report form of publik</a>. That form is on publik&apos;s site, and publik&apos;s privacy policy applies to it.</p>) },
       ]}
     />
   );
@@ -90,7 +89,6 @@ function HostedPolicy() {
               <ul className={ul}>
                 <li>Two sign-in cookies in your browser (see the <Link href="/cookie-policy" className="text-ink underline">cookie policy</Link>). One holds a random ID for your browser. The other holds your publik sign-in record in encrypted form.</li>
                 <li>Dashboard scans, with their full text and results, your folders and your profile name, in a folder for your browser on GPTHero&apos;s server. This scan history is temporary. The server can delete it at any time, for example when it restarts.</li>
-                <li>Notes from the contact form, on GPTHero&apos;s server.</li>
                 <li>Writing replays and saved reviewers, on GPTHero&apos;s server. This storage is temporary too.</li>
               </ul>
               <p>The hosted version has no training store. It keeps no labels and no texts to train a model.</p>
@@ -112,7 +110,7 @@ function HostedPolicy() {
           ),
         },
         { id: "rights", title: "Your choices", body: (<p>You can delete all dashboard scans in the dashboard settings. You can sign out of publik in Settings &gt; Privacy: this deletes the two sign-in cookies. You can clear the browser storage on the cookie policy page or in your browser settings.</p>) },
-        { id: "changes", title: "Changes", body: (<p>We update this page when the hosted version changes how it handles data. The date at the top shows the last change. Questions? <Link href="/contact-us" className="text-ink underline">Contact us</Link>.</p>) },
+        { id: "changes", title: "Changes", body: (<p>We update this page when the hosted version changes how it handles data. The date at the top shows the last change. Questions? Use the <a href="https://publikhq.com/report?app=gpthero" className="text-ink underline">bug report form of publik</a>. That form is on publik&apos;s site, and publik&apos;s privacy policy applies to it.</p>) },
       ]}
     />
   );

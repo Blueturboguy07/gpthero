@@ -2,6 +2,7 @@ import { GraduationCap, PenLine, Briefcase } from "lucide-react";
 import type { Audience } from "@/components/site-pages/audience-page";
 import { SHORT_FAQ } from "./faq-data";
 import { isHosted } from "@/lib/publik/hosted";
+import { REPO_URL } from "@/components/site/nav";
 
 const hero = (Icon: typeof PenLine) => (
   <svg viewBox="0 0 360 260" className="w-full max-w-[420px]" role="img" aria-label="Line drawing of a desk with a page">
@@ -87,7 +88,7 @@ export const RECRUITERS: Audience = {
 export const EDUCATORS: Audience = {
   eyebrow: "For educators", title: "Talk about AI use with evidence, not guesses",
   lead: "Scan student work on a server that you control. See the sentence-level view, read the benchmark limits, and start a conversation instead of an accusation.",
-  cta: { label: "Scan a document", href: "/" }, second: { label: "Set up a shared server", href: "/contact-us" }, hero: hero(GraduationCap),
+  cta: { label: "Scan a document", href: "/" }, second: { label: "Set up a shared server", href: REPO_URL }, hero: hero(GraduationCap),
   stats: [
     { n: "0.958", l: "AUROC on the open benchmark" },
     { n: "77.1%", l: "AI texts found at 1% false positives" },

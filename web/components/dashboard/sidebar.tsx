@@ -7,6 +7,7 @@ import { BarChart3, BookOpen, Code2, FolderOpen, HelpCircle, MessageSquare, More
 import { GPTHeroMark } from "@/components/site/wordmark";
 import { cn } from "@/lib/cn";
 import { useDashboard } from "./context";
+import { BUG_REPORT_URL } from "@/components/site/nav";
 
 function RailItem({ href, label, icon, active, onClick, tid, hint }: { href?: string; label: string; icon: ReactNode; active?: boolean; onClick?: () => void; tid?: string; hint?: string }) {
   const inner = (
@@ -39,7 +40,7 @@ const MORE: { href: string; label: string; text: string; icon: ReactNode }[] = [
   { href: "/developers", label: "API", text: "Call the detector from code", icon: <Code2 className="size-4" /> },
   { href: "/how-it-works", label: "How it works", text: "See the detector at work", icon: <BookOpen className="size-4" /> },
   { href: "/faq", label: "Help center", text: "Questions and answers", icon: <HelpCircle className="size-4" /> },
-  { href: "/contact-us", label: "Contact", text: "Leave a note on this server", icon: <Mail className="size-4" /> },
+  { href: BUG_REPORT_URL, label: "Report a bug", text: "Opens the bug report form of publik", icon: <Mail className="size-4" /> },
 ];
 
 export function Sidebar() {
@@ -114,7 +115,7 @@ export function Sidebar() {
                 )}
               </li>
               <li className="sm:mt-auto">
-                <RailItem href="/contact-us" label="Feedback" hint="Leave a note on this server" tid="sidebar-feedback-button" icon={<MessageSquare className="size-5" strokeWidth={1.75} />} />
+                <RailItem href={BUG_REPORT_URL} label="Report a bug" hint="Opens the bug report form of publik" tid="sidebar-feedback-button" icon={<MessageSquare className="size-5" strokeWidth={1.75} />} />
               </li>
               <li className="sm:mb-4">
                 <RailItem href="/dashboard/settings/account" label="Settings" icon={<Settings className="size-5" strokeWidth={1.75} />} active={isSettings} onClick={close} />

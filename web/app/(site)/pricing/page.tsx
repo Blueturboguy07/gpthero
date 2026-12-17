@@ -5,6 +5,7 @@ import { ButtonLink } from "@/components/ui/button";
 import { CheckRow, CodeCard, K, S, C } from "@/components/site-pages/kit";
 import { BENCH } from "@/lib/site-pages/benchmark";
 import { isHosted } from "@/lib/publik/hosted";
+import { BUG_REPORT_URL } from "@/components/site/nav";
 
 export const metadata: Metadata = isHosted()
   ? {
@@ -80,7 +81,7 @@ export default function Page() {
             </p>
             <div className="mt-6 flex gap-3">
               <ButtonLink href="/developers" variant="dark" size="md">View API docs</ButtonLink>
-              <ButtonLink href="/contact-us" variant="white" size="md">Contact us</ButtonLink>
+              <ButtonLink href={BUG_REPORT_URL} variant="white" size="md">Report a bug</ButtonLink>
             </div>
           </div>
           <CodeCard label="curl example">

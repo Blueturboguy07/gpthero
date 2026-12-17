@@ -1,5 +1,4 @@
 import { CheckCircle2 } from "lucide-react";
-import { ButtonLink } from "@/components/ui/button";
 import { TextLink } from "@/components/ui/text-link";
 import { isHosted } from "@/lib/publik/hosted";
 
@@ -33,9 +32,6 @@ export function SafeForSchools({ title = "Private by design for schools and team
           ))}
         </ul>
         <div className="mt-8 flex flex-wrap items-center justify-center gap-6">
-          <ButtonLink href="/contact-us" variant="gradient" size="md">
-            Contact us to learn more
-          </ButtonLink>
           <TextLink href="/privacy-policy" tone="green">
             Read how GPTHero handles data
           </TextLink>

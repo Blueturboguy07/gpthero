@@ -29,7 +29,7 @@ Each line below was run with real input on 2026-12-13.
 | AI Vision | `/ai-vision` | Share of AI text in a sample of public Bluesky and Hacker News posts (sampler is off by default). |
 | How it works | `/how-it-works` | Interactive view of the scores of a real scan. |
 | Developers | `/developers` | Endpoint list and a live "Try the API" box against the local engine. |
-| Site pages | `/pricing`, `/faq`, `/sales`, `/contact-us`, `/educators`, `/students`, `/writers`, `/recruiters`, `/research`, `/integrations`, `/team` and the legal pages | Product and help pages. Forms save to `data/site-pages/messages.jsonl`. |
+| Site pages | `/pricing`, `/faq`, `/educators`, `/students`, `/writers`, `/recruiters`, `/research`, `/integrations` and the legal pages | Product and help pages. Forms save to `data/site-pages/messages.jsonl`. |
 
 ## Parts
 

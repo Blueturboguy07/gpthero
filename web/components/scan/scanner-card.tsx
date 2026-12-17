@@ -126,6 +126,8 @@ export function ScannerCard({
 
   const handleFile = useCallback(
     async (f: File) => {
+      // Hosted version: reading a file runs on the server, so the person signs in first.
+      if (publik.hosted && !(await publik.requireSignIn())) return;
       uploadAbort.current?.abort();
       const ctrl = new AbortController();
       uploadAbort.current = ctrl;
@@ -147,7 +149,7 @@ export function ScannerCard({
         }
       }
     },
-    [toast, updateRow],
+    [toast, updateRow, publik],
   );
 
   const trimmedText = text.trim();
@@ -400,9 +402,22 @@ export function ScannerCard({
               ) : (
                 <span className="flex-1" />
               )}
-              <Button data-testid="scan-button" variant="dark" size="lg" onClick={scan} loading={busy} arrow={!busy} className="min-w-[103px] px-5 text-[15px]">
-                {busy ? "Scanning" : scanLabel}
-              </Button>
+              <div className="flex items-center gap-3">
+                <Button
+                  data-testid="upload-pdf-button"
+                  variant="white"
+                  size="lg"
+                  disabled={busy || !!file}
+                  onClick={() => inputRef.current?.click()}
+                  icon={<Upload className="size-4" strokeWidth={1.75} aria-hidden />}
+                  className="px-5 text-[15px] disabled:opacity-60"
+                >
+                  Upload PDF
+                </Button>
+                <Button data-testid="scan-button" variant="dark" size="lg" onClick={scan} loading={busy} arrow={!busy} className="min-w-[103px] px-5 text-[15px]">
+                  {busy ? "Scanning" : scanLabel}
+                </Button>
+              </div>
             </div>
           </div>
         </div>

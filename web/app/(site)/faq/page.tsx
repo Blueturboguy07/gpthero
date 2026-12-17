@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { CodeCard } from "@/components/site-pages/kit";
 import { FAQ_SECTIONS } from "@/lib/site-pages/faq-data";
+import { BUG_REPORT_URL } from "@/components/site/nav";
 
 export const metadata: Metadata = { title: "Frequently asked questions", description: "Short answers about GPTHero, AI detection, accuracy and your data." };
 
@@ -18,8 +19,8 @@ export default function Page() {
             the research
           </Link>{" "}
           or{" "}
-          <Link href="/contact-us" className={LINK}>
-            contact us
+          <Link href={BUG_REPORT_URL} className={LINK}>
+            report a bug
           </Link>
         </p>
         <div className="mt-12 flex flex-col gap-14">

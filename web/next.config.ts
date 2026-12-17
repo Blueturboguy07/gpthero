@@ -17,9 +17,14 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/writing-studio/harper/[file]": ["./node_modules/harper.js/dist/*.wasm"],
   },
-  // The sales page is gone (GPTHero sells nothing). Old links land on the contact page.
+  // GPTHero has no contact, sales or team page. Old links land on publik's bug report form or on publik (the creator).
   async redirects() {
-    return [{ source: "/sales", destination: "/contact-us", permanent: false }];
+    const report = "https://publikhq.com/report?app=gpthero";
+    return [
+      { source: "/contact-us", destination: report, permanent: false },
+      { source: "/sales", destination: report, permanent: false },
+      { source: "/team", destination: "https://publikhq.com", permanent: false },
+    ];
   },
 };
 
