@@ -22,7 +22,11 @@ elif [ "$ENGINE_URL" = "http://127.0.0.1:8787" ]; then
     curl -fsS -m 2 "$ENGINE_URL/v1/health" >/dev/null 2>&1 && break
     sleep 1
   done
-  curl -fsS -m 2 "$ENGINE_URL/v1/health" >/dev/null 2>&1 && echo "engine: up" || echo "engine: did not answer yet (see engine/logs/engine.log)"
+  if curl -fsS -m 2 "$ENGINE_URL/v1/health" >/dev/null 2>&1; then
+    echo "engine: up"
+  else
+    echo "engine: did not answer yet (see engine/logs/engine.log)"
+  fi
 else
   echo "engine: $ENGINE_URL does not answer (not started: custom URL)"
 fi
