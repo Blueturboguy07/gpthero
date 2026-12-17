@@ -32,7 +32,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
-from llm_provider import LLMError, chat, default_model, status as llm_status  # noqa: E402
+from llm_provider import LLMError, chat, default_model, served_model, status as llm_status  # noqa: E402
 
 import ws_proofread  # noqa: E402
 import ws_replays  # noqa: E402
@@ -162,7 +162,7 @@ async def proofread(request: Request):
     except LLMError as e:
         return _llm_error(e)
     suggestions.sort(key=lambda s: s["start"])
-    return {"suggestions": suggestions, "model": model, "seconds": round(time.monotonic() - t0, 2),
+    return {"suggestions": suggestions, "model": served_model(model), "seconds": round(time.monotonic() - t0, 2),
             "chunks": first["of"] if first else 0}
 
 
