@@ -1,0 +1,91 @@
+{
+ "generated": "2026-12-13T19:15:41+00:00",
+ "sources": {
+  "bluesky": {
+   "scanned": 113,
+   "ai": 9,
+   "rate": 0.0796,
+   "today": {
+    "scanned": 113,
+    "ai": 9,
+    "rate": 0.0796
+   }
+  },
+  "hackernews": {
+   "scanned": 111,
+   "ai": 0,
+   "rate": 0.0,
+   "today": {
+    "scanned": 111,
+    "ai": 0,
+    "rate": 0.0
+   }
+  }
+ },
+ "windows": {
+  "week": {
+   "scanned": 224,
+   "ai": 9,
+   "rate": 0.0402
+  },
+  "month": {
+   "scanned": 224,
+   "ai": 9,
+   "rate": 0.0402
+  },
+  "all": {
+   "scanned": 224,
+   "ai": 9,
+   "rate": 0.0402
+  }
+ },
+ "top": {
+  "week": [
+   {
+    "source": "bluesky",
+    "day": "2026-12-13",
+    "p_ai": 0.963,
+    "excerpt": "Geminids meteor shower peaks overnight Dec. 13-14, offering 50 to 150 bright meteors an hour under dark skies. With an 18% crescent moon setting early, viewers away from city lights get prime conditions between 1 a.m. and 3 a.m. local time without needing equipment.",
+    "url": "https://bsky.app/profile/did:plc:4ohgm56lvrcj6p7kjgxz5wey/post/3n4l4vdct6s2y"
+   }
+  ],
+  "month": [
+   {
+    "source": "bluesky",
+    "day": "2026-12-13",
+    "p_ai": 0.963,
+    "excerpt": "Geminids meteor shower peaks overnight Dec. 13-14, offering 50 to 150 bright meteors an hour under dark skies. With an 18% crescent moon setting early, viewers away from city lights get prime conditions between 1 a.m. and 3 a.m. local time without needing equipment.",
+    "url": "https://bsky.app/profile/did:plc:4ohgm56lvrcj6p7kjgxz5wey/post/3n4l4vdct6s2y"
+   }
+  ],
+  "all": [
+   {
+    "source": "bluesky",
+    "day": "2026-12-13",
+    "p_ai": 0.963,
+    "excerpt": "Geminids meteor shower peaks overnight Dec. 13-14, offering 50 to 150 bright meteors an hour under dark skies. With an 18% crescent moon setting early, viewers away from city lights get prime conditions between 1 a.m. and 3 a.m. local time without needing equipment.",
+    "url": "https://bsky.app/profile/did:plc:4ohgm56lvrcj6p7kjgxz5wey/post/3n4l4vdct6s2y"
+   }
+  ]
+ },
+ "total": {
+  "scanned": 224,
+  "ai": 9,
+  "rate": 0.0402
+ },
+ "today": {
+  "scanned": 224,
+  "ai": 9,
+  "rate": 0.0402
+ },
+ "series": [
+  {
+   "day": "2026-12-13",
+   "bluesky": 0.0796,
+   "bluesky_n": 113,
+   "hackernews": 0.0,
+   "hackernews_n": 111
+  }
+ ],
+ "last_scan": 1797189333.798259
+}

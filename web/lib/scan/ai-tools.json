@@ -1,0 +1,14 @@
+{
+  "version": "2026-12",
+  "note": "Chips of the follow-up question 'Which AI tool?' (the design notes section 4.2). The list ages: edit it here. Values are stored; keep old values when you rename a label.",
+  "tools": [
+    { "value": "chatgpt", "label": "ChatGPT" },
+    { "value": "claude", "label": "Claude" },
+    { "value": "gemini", "label": "Gemini" },
+    { "value": "copilot", "label": "Copilot" },
+    { "value": "grok", "label": "Grok" },
+    { "value": "deepseek", "label": "DeepSeek" },
+    { "value": "other", "label": "Other" },
+    { "value": "unknown", "label": "Not sure" }
+  ]
+}

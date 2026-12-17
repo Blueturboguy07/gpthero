@@ -1,0 +1,27 @@
+{
+ "texts": 299,
+ "skipped_too_short": 1,
+ "seconds": 134.5,
+ "raw_abs_diff_median": 0.0,
+ "raw_abs_diff_max": 1e-06,
+ "raw_abs_diff_gt_0.01": 0,
+ "human_texts_verdicts": {
+  "human/high": 57,
+  "human/moderate": 51,
+  "human/uncertain": 29,
+  "ai/uncertain": 4,
+  "mixed/uncertain": 4,
+  "ai/moderate": 3,
+  "ai/high": 2
+ },
+ "ai_texts_verdicts": {
+  "ai/high": 108,
+  "ai/moderate": 18,
+  "mixed/uncertain": 7,
+  "human/uncertain": 7,
+  "human/moderate": 3,
+  "mixed/moderate": 3,
+  "ai/uncertain": 2,
+  "human/high": 1
+ }
+}

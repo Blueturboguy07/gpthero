@@ -1,0 +1,20 @@
+# GPTHero engine. Python 3.12 (arm64 on Apple silicon for MPS). Versions tested on 2026-12-13.
+# Clean install:  uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engine/requirements.txt
+# then:           LITMUS_PYTHON=$PWD/.venv/bin/python engine/run.sh
+torch==2.15.0
+transformers==5.27.1
+tokenizers==0.23.3
+safetensors==0.8.0
+huggingface_hub==2.7.0
+numpy==2.5.5
+scikit-learn==1.10.0
+fastapi==0.168.0
+starlette==1.10.0
+pydantic==2.14.4
+uvicorn[standard]==0.56.0
+python-multipart==0.0.34
+pypdf==7.3.1
+python-docx==1.2.0
+# tests
+pytest==9.2.0
+httpx==0.29.0

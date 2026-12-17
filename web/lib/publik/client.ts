@@ -1,0 +1,253 @@
+// Browser side of Sign in with publik (hosted version). No React here: the fetch helpers (lib/scan/engine.ts,
+// lib/writing-studio/api.ts, lib/dashboard/client.ts) import it too. components/publik/publik-provider.tsx shows
+// the state (sign-in card, "Get a plan" notice) and calls initPublik() with the server's hosted flag.
+//
+// The browser never gets a publik key or the app token: only the state, the embed URL (not a secret) and the
+// plan URL, which the server reads fresh at each press.
+
+export type PublikState = "loading" | "claimed" | "sign_in" | "unreachable";
+
+export type PublikNotice =
+  | { kind: "plan"; message: string }
+  | { kind: "unreachable"; message: string };
+
+export interface PublikSnapshot {
+  hosted: boolean;
+  state: PublikState;
+  hasPlan: boolean;
+  message: string | null;
+  embedUrl: string | null;
+  claimUrl: string | null;
+  notice: PublikNotice | null;
+  /** the sign-in frame or the plans frame is open */
+  framing: boolean;
+}
+
+interface PublikEmbed {
+  signIn(opts: { embedUrl: string }): Promise<unknown>;
+}
+declare global {
+  interface Window {
+    Publik?: PublikEmbed;
+  }
+}
+
+export const UNREACHABLE = "publik is not reachable. Check your connection.";
+export const SIGN_IN_MESSAGE = "Sign in with publik to use GPTHero.";
+
+let snap: PublikSnapshot = {
+  hosted: false,
+  state: "claimed",
+  hasPlan: false,
+  message: null,
+  embedUrl: null,
+  claimUrl: null,
+  notice: null,
+  framing: false,
+};
+let embedScript = "";
+const listeners = new Set<() => void>();
+
+function update(patch: Partial<PublikSnapshot>) {
+  snap = { ...snap, ...patch };
+  for (const l of listeners) l();
+}
+
+export function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getSnapshot(): PublikSnapshot {
+  return snap;
+}
+
+/** The provider sets the hosted flag (from the server) once, before its children render. */
+export function initPublik(hosted: boolean, scriptUrl: string) {
+  embedScript = scriptUrl;
+  if (snap.hosted === hosted) return;
+  snap = { ...snap, hosted, state: hosted ? "loading" : "claimed" };
+}
+
+/** True in the hosted version (only after the provider mounted; false on the server). */
+export function isHostedClient(): boolean {
+  return snap.hosted;
+}
+
+// ------------------------------------------------------------------ state
+
+let inflight: Promise<PublikSnapshot> | null = null;
+
+/** Read /api/publik/state again (one request at a time). */
+export function refresh(): Promise<PublikSnapshot> {
+  if (!snap.hosted) return Promise.resolve(snap);
+  inflight ??= (async () => {
+    try {
+      const r = await fetch("/api/publik/state", { cache: "no-store", credentials: "same-origin" });
+      const b = (await r.json().catch(() => null)) as Record<string, unknown> | null;
+      const state = b?.state;
+      if (state === "claimed") update({ state: "claimed", hasPlan: !!b?.hasPlan, message: null, embedUrl: null });
+      else if (state === "sign_in")
+        update({
+          state: "sign_in",
+          embedUrl: typeof b?.embedUrl === "string" ? b.embedUrl : null,
+          claimUrl: typeof b?.claimUrl === "string" ? b.claimUrl : null,
+          message: null,
+        });
+      else {
+        const msg = (b?.message as string) || ((b?.error as { message?: string })?.message ?? UNREACHABLE);
+        update({ state: "unreachable", message: msg });
+      }
+    } catch {
+      update({ state: "unreachable", message: UNREACHABLE });
+    } finally {
+      inflight = null;
+    }
+    return snap;
+  })();
+  return inflight;
+}
+
+/** The state, read once (the first call loads it). */
+export function ensureLoaded(): Promise<PublikSnapshot> {
+  if (!snap.hosted || snap.state !== "loading") return Promise.resolve(snap);
+  return refresh();
+}
+
+// ------------------------------------------------------------------ embed.js and the frames
+
+let embedLoad: Promise<boolean> | null = null;
+
+/** Load publik's embed.js once. True when window.Publik is there. */
+export function loadEmbed(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Publik) return Promise.resolve(true);
+  if (!embedScript) return Promise.resolve(false);
+  embedLoad ??= new Promise<boolean>((done) => {
+    const s = document.createElement("script");
+    s.src = embedScript;
+    s.async = true;
+    s.dataset.publikEmbed = "";
+    const timer = setTimeout(() => done(!!window.Publik), 10_000);
+    s.onload = () => {
+      clearTimeout(timer);
+      done(!!window.Publik);
+    };
+    s.onerror = () => {
+      clearTimeout(timer);
+      embedLoad = null; // a later press tries again
+      s.remove();
+      done(false);
+    };
+    document.head.appendChild(s);
+  });
+  return embedLoad.then((ok) => ok || !!window.Publik);
+}
+
+function withReturn(url: string): string {
+  return url + (url.includes("?") ? "&" : "?") + "return_to=" + encodeURIComponent(location.href);
+}
+
+/**
+ * Show the publik sign-in in a frame over the page (Publik.signIn), then read the state again.
+ * True when the person is signed in afterwards. With no embed.js (blocked or down), publik's claim page opens in
+ * this tab with return_to, as the publik reference module does.
+ */
+export async function signIn(): Promise<boolean> {
+  if (!snap.hosted) return true;
+  let s = await ensureLoaded();
+  if (s.state === "claimed") return true;
+  if (s.state !== "sign_in") s = await refresh();
+  if (s.state === "claimed") return true;
+  if (s.state === "unreachable") {
+    update({ notice: { kind: "unreachable", message: s.message || UNREACHABLE } });
+    return false;
+  }
+  const ok = await loadEmbed();
+  if (!s.embedUrl || !ok || !window.Publik) {
+    if (s.claimUrl) location.assign(withReturn(s.claimUrl));
+    return false;
+  }
+  update({ framing: true });
+  try {
+    await window.Publik.signIn({ embedUrl: s.embedUrl }).catch(() => null);
+  } finally {
+    update({ framing: false });
+  }
+  return (await refresh()).state === "claimed";
+}
+
+/** The gate before an action that needs the engine: true at once when signed in, else the sign-in frame first. */
+export async function requireSignIn(): Promise<boolean> {
+  if (!snap.hosted) return true;
+  const s = await ensureLoaded();
+  if (s.state === "claimed") return true;
+  return signIn();
+}
+
+/** "Get a plan": the plans in a frame over the page. The server reads the plan URL now (its ticket lasts 30 minutes). */
+export async function getPlan(): Promise<void> {
+  update({ notice: null });
+  let p: { insideUrl?: string | null; url?: string | null } | null = null;
+  try {
+    const r = await fetch("/api/publik/plan", { method: "POST", cache: "no-store", credentials: "same-origin" });
+    p = r.ok ? await r.json() : null;
+    if (r.status === 401) {
+      await signIn();
+      return;
+    }
+  } catch {
+    update({ notice: { kind: "unreachable", message: UNREACHABLE } });
+    return;
+  }
+  if (p?.insideUrl && (await loadEmbed()) && window.Publik) {
+    update({ framing: true });
+    try {
+      await window.Publik.signIn({ embedUrl: p.insideUrl }).catch(() => null);
+    } finally {
+      update({ framing: false });
+    }
+    await refresh();
+    return;
+  }
+  if (p?.url) location.assign(p.url);
+}
+
+export function dismissNotice() {
+  update({ notice: null });
+}
+
+export function showUnreachable(message?: string | null) {
+  update({ notice: { kind: "unreachable", message: message || UNREACHABLE } });
+}
+
+/**
+ * The one place where the browser reacts to a publik error from the server (hosted version):
+ *   402 insufficient_credit  the message and one button, "Get a plan" (the provider shows it)
+ *   401 sign_in_required     the sign-in frame, for an action the person started (not for a page load)
+ * Returns true when it handled the error.
+ */
+export function handlePublikError(status: number, code: string | undefined, message: string | undefined, action: boolean): boolean {
+  if (!snap.hosted) return false;
+  if (status === 402 || code === "insufficient_credit") {
+    update({ notice: { kind: "plan", message: message || "Your publik balance is too low for this." } });
+    return true;
+  }
+  if (status === 401 && code === "sign_in_required") {
+    update({ state: "loading" });
+    if (action) void signIn();
+    return true;
+  }
+  if (code === "publik_unreachable") {
+    update({ notice: { kind: "unreachable", message: message || UNREACHABLE } });
+    return true;
+  }
+  return false;
+}
+
+/** Sign out of publik in this browser (clears the two cookies). */
+export async function signOut(): Promise<void> {
+  await fetch("/api/publik/signout", { method: "POST", credentials: "same-origin" }).catch(() => null);
+  update({ state: "loading" });
+  await refresh();
+}

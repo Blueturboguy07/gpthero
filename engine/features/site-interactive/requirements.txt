@@ -1,0 +1,3 @@
+# Already in the bench venv (no new install was needed)
+websockets>=15
+httpx>=0.28

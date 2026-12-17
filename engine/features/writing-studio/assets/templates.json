@@ -1,0 +1,260 @@
+{
+  "version": 1,
+  "note": "Original GPTHero reviewer templates. Criteria, scales and guidance were written for GPTHero. They describe a type of document, not a person.",
+  "categories": ["Professional", "Academic", "Exam types"],
+  "templates": [
+    {
+      "id": "cover-letter",
+      "name": "Cover Letter",
+      "category": "Professional",
+      "group": "Job applications",
+      "icon": "mail",
+      "doc_type": "cover letter for a job application",
+      "summary": "Checks fit to the role, proof of impact and a confident close.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "fit", "name": "Fit to the role", "description": "Connects the writer's experience to the needs of this specific job and company.", "guidance": "5 = names the role and two or more concrete needs, and answers each with matching experience." },
+        { "id": "evidence", "name": "Evidence of impact", "description": "Uses concrete results, numbers or examples instead of general claims.", "guidance": "5 = every main claim has a result, a number or a short story behind it." },
+        { "id": "structure", "name": "Structure and length", "description": "Opening, body and close each do one job; the letter fits on one page.", "guidance": "5 = clear hook, two or three focused paragraphs, a short close with a next step." },
+        { "id": "voice", "name": "Voice and tone", "description": "Sounds confident, specific and human; avoids cliches and filler.", "guidance": "5 = no stock phrases, active verbs, a tone that matches the company." }
+      ]
+    },
+    {
+      "id": "resume",
+      "name": "Resume",
+      "category": "Professional",
+      "group": "Job applications",
+      "icon": "file-user",
+      "doc_type": "resume or CV",
+      "summary": "Checks bullet strength, measurable results and a clean, scannable layout.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "impact", "name": "Measurable impact", "description": "Bullets show results (numbers, scale, outcomes), not only duties.", "guidance": "5 = most bullets follow action + result, with numbers where they exist." },
+        { "id": "relevance", "name": "Relevance", "description": "The most relevant experience and skills come first and get the most space.", "guidance": "5 = a reader sees the match to the target role in the top third." },
+        { "id": "clarity", "name": "Clarity and brevity", "description": "Short bullets, strong verbs, no long sentences or repeated words.", "guidance": "5 = each bullet is one line or two, starts with a strong verb, no filler." },
+        { "id": "consistency", "name": "Consistency", "description": "Dates, tense, punctuation and formatting follow one pattern.", "guidance": "5 = no mixed tenses or date formats." }
+      ]
+    },
+    {
+      "id": "blog-post",
+      "name": "Blog Post",
+      "category": "Professional",
+      "group": "Publishing",
+      "icon": "newspaper",
+      "doc_type": "blog post or article for the web",
+      "summary": "Checks the hook, a clear point, readable flow and a useful takeaway.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "hook", "name": "Headline and hook", "description": "The opening makes a reader want to continue and states what they will get.", "guidance": "5 = first two sentences set up a clear promise or question." },
+        { "id": "point", "name": "Clear main point", "description": "The post argues or explains one main idea and every section supports it.", "guidance": "5 = a reader can state the main point in one sentence." },
+        { "id": "readability", "name": "Readability", "description": "Short paragraphs, plain words, useful subheadings, varied sentences.", "guidance": "5 = easy to scan; no wall of text; no jargon without a reason." },
+        { "id": "value", "name": "Takeaway and value", "description": "Gives the reader something concrete: steps, examples, data or a new view.", "guidance": "5 = ends with a specific takeaway or next step." }
+      ]
+    },
+    {
+      "id": "press-release",
+      "name": "Press Release",
+      "category": "Professional",
+      "group": "Publishing",
+      "icon": "megaphone",
+      "doc_type": "press release or announcement",
+      "summary": "Checks news value, the inverted pyramid and quotable lines.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "news", "name": "News value", "description": "States what is new, for whom, and why it matters now.", "guidance": "5 = the first sentence answers who, what, when and why it matters." },
+        { "id": "pyramid", "name": "Inverted pyramid", "description": "Most important facts first, details and background later.", "guidance": "5 = a reader who stops after the first paragraph has the story." },
+        { "id": "quotes", "name": "Quotes", "description": "Quotes add a view or emotion instead of repeating facts.", "guidance": "5 = each quote says something a journalist would use." },
+        { "id": "facts", "name": "Facts and contacts", "description": "Dates, numbers, names of products and contact or next-step details are clear.", "guidance": "5 = no vague claims; every number has context." }
+      ]
+    },
+    {
+      "id": "business-report",
+      "name": "Business Report",
+      "category": "Professional",
+      "group": "Workplace writing",
+      "icon": "briefcase",
+      "doc_type": "business report, memo or proposal",
+      "summary": "Checks the bottom line up front, evidence and clear recommendations.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "bluf", "name": "Bottom line first", "description": "The purpose and the main conclusion come at the start.", "guidance": "5 = a busy reader gets the decision or finding in the first paragraph." },
+        { "id": "evidence", "name": "Evidence and analysis", "description": "Claims rest on data, sources or clear reasoning.", "guidance": "5 = numbers are explained and compared, not only listed." },
+        { "id": "recommendations", "name": "Recommendations", "description": "Next steps are specific, owned and realistic.", "guidance": "5 = each recommendation says what, who and when." },
+        { "id": "concision", "name": "Concision", "description": "No repetition, no filler, headings that help scanning.", "guidance": "5 = every paragraph earns its place." }
+      ]
+    },
+    {
+      "id": "technical-writing",
+      "name": "Technical Documentation",
+      "category": "Professional",
+      "group": "Workplace writing",
+      "icon": "code",
+      "doc_type": "technical document, guide or README",
+      "summary": "Checks accuracy, task focus, clear steps and consistent terms.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "audience", "name": "Audience and purpose", "description": "States who the document is for and what they can do after reading it.", "guidance": "5 = prerequisites and goal are clear at the start." },
+        { "id": "steps", "name": "Steps and structure", "description": "Procedures are numbered, one action per step, in the right order.", "guidance": "5 = a reader can follow the steps without guessing." },
+        { "id": "precision", "name": "Precision", "description": "Exact names, values, commands and results; no vague words.", "guidance": "5 = no 'simply', 'just', 'some'; every value is specific." },
+        { "id": "terms", "name": "Consistent terms", "description": "One name for one thing; terms are defined at first use.", "guidance": "5 = no synonyms for the same object." }
+      ]
+    },
+    {
+      "id": "college-essay",
+      "name": "College Admissions Essay",
+      "category": "Academic",
+      "group": "Applications",
+      "icon": "graduation-cap",
+      "doc_type": "personal statement for a college application",
+      "summary": "Checks a personal story, reflection and a distinct voice.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "story", "name": "Personal story", "description": "Builds on specific moments that only this writer could tell.", "guidance": "5 = concrete scenes and details, not a list of achievements." },
+        { "id": "reflection", "name": "Reflection and growth", "description": "Shows what the writer learned or how they changed, and why it matters.", "guidance": "5 = insight is earned by the story, not announced." },
+        { "id": "voice", "name": "Voice", "description": "Sounds like a real person; avoids cliches and borrowed big words.", "guidance": "5 = a reader could recognize the writer from the essay." },
+        { "id": "structure", "name": "Structure and focus", "description": "One clear thread from opening to ending; strong first and last lines.", "guidance": "5 = every paragraph moves the main thread forward." }
+      ]
+    },
+    {
+      "id": "research-paper",
+      "name": "Academic Research Paper",
+      "category": "Academic",
+      "group": "Coursework",
+      "icon": "flask-conical",
+      "doc_type": "academic research paper or literature review",
+      "summary": "Checks the research question, method, use of sources and argument.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "question", "name": "Research question", "description": "States a focused question or thesis and why it matters in the field.", "guidance": "5 = the question is specific, arguable and placed in context." },
+        { "id": "method", "name": "Method and evidence", "description": "Methods or evidence suit the question and are described clearly.", "guidance": "5 = a reader could judge or repeat the approach." },
+        { "id": "sources", "name": "Use of sources", "description": "Sources are relevant, cited and discussed, not only listed.", "guidance": "5 = sources are compared and evaluated." },
+        { "id": "argument", "name": "Argument and conclusions", "description": "Conclusions follow from the evidence; limits are stated.", "guidance": "5 = no claims beyond the evidence; limitations named." },
+        { "id": "style", "name": "Academic style", "description": "Precise, formal and concise; terms defined; consistent citation style.", "guidance": "5 = formal without padding; one citation style." }
+      ]
+    },
+    {
+      "id": "creative-writing",
+      "name": "Creative Writing",
+      "category": "Academic",
+      "group": "Essays and stories",
+      "icon": "feather",
+      "doc_type": "short story, personal narrative or creative piece",
+      "summary": "Checks imagery, character, pacing and original language.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "imagery", "name": "Imagery and detail", "description": "Concrete sensory details put the reader in the scene.", "guidance": "5 = fresh, specific details; shows instead of tells." },
+        { "id": "character", "name": "Character", "description": "Characters want something and act in believable ways.", "guidance": "5 = a character's choices drive the story." },
+        { "id": "pacing", "name": "Pacing and structure", "description": "Scenes build tension and the ending pays off the setup.", "guidance": "5 = no slow passages without purpose; a satisfying ending." },
+        { "id": "language", "name": "Original language", "description": "Avoids stock phrases and overused images.", "guidance": "5 = no cliches; word choice surprises in a good way." }
+      ]
+    },
+    {
+      "id": "lab-report",
+      "name": "Lab Report",
+      "category": "Academic",
+      "group": "Coursework",
+      "icon": "test-tube",
+      "doc_type": "science lab report",
+      "summary": "Checks hypothesis, method, data reporting and a supported conclusion.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "hypothesis", "name": "Purpose and hypothesis", "description": "States the aim and a testable hypothesis.", "guidance": "5 = the hypothesis names variables and an expected result." },
+        { "id": "method", "name": "Method", "description": "Materials and steps are complete enough to repeat the experiment.", "guidance": "5 = quantities, conditions and controls are given." },
+        { "id": "results", "name": "Results", "description": "Data are reported with units, without interpretation mixed in.", "guidance": "5 = clear numbers with units and uncertainty." },
+        { "id": "conclusion", "name": "Discussion and conclusion", "description": "Interprets results, compares with the hypothesis and names sources of error.", "guidance": "5 = conclusion follows from the data; errors explained." }
+      ]
+    },
+    {
+      "id": "lesson-plan",
+      "name": "Lesson Plan",
+      "category": "Academic",
+      "group": "Teaching",
+      "icon": "school",
+      "doc_type": "lesson plan for a class",
+      "summary": "Checks objectives, activities, checks for understanding and timing.",
+      "scale": { "min": 1, "max": 5 },
+      "criteria": [
+        { "id": "objectives", "name": "Learning objectives", "description": "Objectives are specific and measurable.", "guidance": "5 = objectives use observable verbs and match the assessment." },
+        { "id": "activities", "name": "Activities", "description": "Activities move from guided to independent practice and keep students active.", "guidance": "5 = each activity serves an objective." },
+        { "id": "assessment", "name": "Checks for understanding", "description": "The plan checks learning during and at the end of the lesson.", "guidance": "5 = at least one check during the lesson and one exit check." },
+        { "id": "differentiation", "name": "Differentiation and timing", "description": "Supports different learners and gives realistic times.", "guidance": "5 = named supports and extensions; times add up." }
+      ]
+    },
+    {
+      "id": "argument-essay",
+      "name": "Timed Argument Essay",
+      "category": "Exam types",
+      "group": "Language and composition",
+      "icon": "scale",
+      "doc_type": "timed argumentative essay written for an exam",
+      "summary": "Scores thesis, evidence and commentary, and sophistication, like a timed exam rubric.",
+      "scale": { "min": 0, "max": 6 },
+      "criteria": [
+        { "id": "thesis", "name": "Thesis", "description": "A defensible claim that answers the prompt.", "guidance": "Full marks = a clear, arguable position in the introduction." },
+        { "id": "evidence", "name": "Evidence and commentary", "description": "Specific evidence with commentary that explains how it supports the claim.", "guidance": "Full marks = several pieces of evidence, each explained, building a line of reasoning." },
+        { "id": "sophistication", "name": "Sophistication", "description": "Nuance, complexity or a vivid, controlled style.", "guidance": "Full marks = considers limits or counterarguments, or uses a persuasive style throughout." }
+      ]
+    },
+    {
+      "id": "rhetorical-analysis",
+      "name": "Rhetorical Analysis",
+      "category": "Exam types",
+      "group": "Language and composition",
+      "icon": "message-square-quote",
+      "doc_type": "rhetorical analysis essay about a given passage",
+      "summary": "Scores how well the essay explains the choices a writer makes and why.",
+      "scale": { "min": 0, "max": 6 },
+      "criteria": [
+        { "id": "thesis", "name": "Thesis", "description": "Names the writer's rhetorical choices and their purpose.", "guidance": "Full marks = a thesis that links choices to purpose and audience." },
+        { "id": "analysis", "name": "Analysis of choices", "description": "Explains how specific choices work on the audience, with quotes.", "guidance": "Full marks = analysis of effect, not a summary of content." },
+        { "id": "sophistication", "name": "Sophistication", "description": "Explains tensions or shifts in the passage, or writes with control.", "guidance": "Full marks = a complex understanding of the rhetorical situation." }
+      ]
+    },
+    {
+      "id": "synthesis-essay",
+      "name": "Synthesis Essay",
+      "category": "Exam types",
+      "group": "Language and composition",
+      "icon": "layers",
+      "doc_type": "synthesis essay that uses several provided sources",
+      "summary": "Scores the use of several sources to support one position.",
+      "scale": { "min": 0, "max": 6 },
+      "criteria": [
+        { "id": "thesis", "name": "Thesis", "description": "A defensible position on the topic.", "guidance": "Full marks = a clear position that the sources can support." },
+        { "id": "sources", "name": "Use of sources", "description": "At least three sources, cited, with commentary that connects them.", "guidance": "Full marks = sources talk to each other in the essay." },
+        { "id": "sophistication", "name": "Sophistication", "description": "Weighs sources, notes limits, or shows a nuanced view.", "guidance": "Full marks = the essay evaluates the sources, not only quotes them." }
+      ]
+    },
+    {
+      "id": "literary-analysis",
+      "name": "Literary Analysis",
+      "category": "Exam types",
+      "group": "Literature",
+      "icon": "book-open",
+      "doc_type": "literary analysis essay about a poem, story or novel",
+      "summary": "Scores interpretation, textual evidence and close reading.",
+      "scale": { "min": 0, "max": 6 },
+      "criteria": [
+        { "id": "interpretation", "name": "Interpretation", "description": "An arguable reading of the work's meaning.", "guidance": "Full marks = an insightful claim beyond the obvious." },
+        { "id": "evidence", "name": "Textual evidence", "description": "Quotes and details from the text with close reading.", "guidance": "Full marks = analysis of word choice, imagery or structure." },
+        { "id": "sophistication", "name": "Sophistication", "description": "Considers ambiguity or alternative readings; writes with control.", "guidance": "Full marks = a nuanced, well-written argument." }
+      ]
+    },
+    {
+      "id": "persuasive-essay-middle",
+      "name": "Persuasive Essay (grades 6-8)",
+      "category": "Exam types",
+      "group": "State tests",
+      "icon": "pencil",
+      "doc_type": "persuasive essay by a middle-school student",
+      "summary": "Scores claim, reasons, organization and conventions for younger writers.",
+      "scale": { "min": 1, "max": 4 },
+      "criteria": [
+        { "id": "claim", "name": "Claim", "description": "States a clear opinion on the topic.", "guidance": "4 = clear claim in the introduction and restated in the conclusion." },
+        { "id": "reasons", "name": "Reasons and evidence", "description": "Gives reasons with facts or examples.", "guidance": "4 = two or more reasons, each with an example." },
+        { "id": "organization", "name": "Organization", "description": "Introduction, body and conclusion with transition words.", "guidance": "4 = logical order with transitions between ideas." },
+        { "id": "conventions", "name": "Conventions", "description": "Spelling, capitals, punctuation and complete sentences.", "guidance": "4 = few errors that do not get in the way of meaning." }
+      ]
+    }
+  ]
+}

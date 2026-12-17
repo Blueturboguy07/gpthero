@@ -1,0 +1,14 @@
+# The hosted engine: code, data files and the 8-bit model. Nothing else.
+/tests
+/logs
+/scripts
+/requirements.txt
+/features/*/requirements.txt
+/features/*/data
+/features/*/scripts
+/models/models--*
+/models/CACHEDIR.TAG
+**/__pycache__
+**/*.pyc
+**/.DS_Store
+.env*

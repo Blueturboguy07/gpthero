@@ -1,0 +1,6 @@
+# Only source files go to Vercel.
+node_modules
+.next*
+*.tsbuildinfo
+.env*
+.DS_Store

@@ -1,0 +1,6 @@
+# Build scripts: vue-demi (used by @scalar/api-reference) may run.
+# onnxruntime-node is not needed (transformers.js runs in the browser with onnxruntime-web).
+allowBuilds:
+  vue-demi: true
+  onnxruntime-node: false
+  protobufjs: false

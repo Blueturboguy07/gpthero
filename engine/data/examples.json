@@ -1,0 +1,89 @@
+{
+ "source": "ai-detector-eval benchmark (see source fields)",
+ "examples": [
+  {
+   "key": "human",
+   "label": "Human",
+   "kind": "human",
+   "text": "By a forced march, he crossed the country from St. Stephen's to the Edisto\u2014passing through both lines of the enemy's communication with Charleston, and reached Harden\u2014a distance of one hundred miles\u2014in season for his relief. His approach and arrival were totally unsuspected by the enemy, for whom he prepared an ambush in a swamp near Parker's ferry. A small body of his swiftest horse were sent out to decoy the British into the snare. A white feather, rather too conspicuously worn by one of his men in ambush, had nearly defeated his design. Some Tories passing, discovered this unnecessary plumage, and one of them fired upon the wearer. This led to an exchange of shots; but Major Frazier, by whom the British were commanded, assuming the party thus concealed to be that of Harden, whom it was his aim to find, pursued the horsemen whom Marion had sent out to entice him to the ambuscade. His cavalry was led at full charge within forty yards of the concealed riflemen. A deadly fire was poured in, under which the British recoiled; attempting to wheel and charge the swamp, they received a second; and, closely wedged as their men were upon the narrow causeway over which they came, every shot bore its warrant.",
+   "source": {
+    "id": "h_books_0077",
+    "dataset": "Project Gutenberg books",
+    "domain": "books",
+    "raw_score": 0.000282
+   },
+   "words": 211
+  },
+  {
+   "key": "gpt",
+   "label": "GPT",
+   "kind": "ai",
+   "text": "The Face on Mars may look like a giant sculpture, but the evidence shows it is a natural landform. As a NASA scientist, I understand why the first image seemed mysterious. However, one unusual picture is not enough to prove that aliens created it.\n\nThe original Viking image was blurry and taken in a way that made shadows appear like eyes, a nose, and a mouth. Later, clearer photographs from Mars showed the feature in greater detail. It is an eroded hill, or mesa, with uneven slopes and no clear signs of carving. The face-like appearance changes with the lighting, just as shadows can make ordinary objects look different on Earth. Other hills on Mars also have shapes that may seem familiar when viewed from certain angles.\n\nThe Face is fascinating, but its appearance is not proof of an alien monument. Clearer images and natural explanations show that it is simply a landform shaped by geological processes.",
+   "source": {
+    "id": "a_openai__gpt-6-luna_p_essays_native_18",
+    "model": "openai/gpt-6-luna",
+    "style": "plain",
+    "domain": "essays_native",
+    "raw_score": 1.0
+   },
+   "words": 157
+  },
+  {
+   "key": "claude",
+   "label": "Claude",
+   "kind": "ai",
+   "text": "For about four months, the kitchen faucet in my apartment has dripped. Not a dramatic drip, just a slow, passive-aggressive plink at 2 a.m. that I'd trained myself to ignore. This week, I decided I was a person who fixes things.\n\nI watched one YouTube video. The guy made it look like a ten-minute job. He had a calm voice and a very clean workbench. I had a butter knife, a borrowed wrench, and the confidence of someone who had watched one YouTube video.\n\nForty minutes in, I had water on the floor, a mystery washer in my hand, and a deep respect for plumbers everywhere. I turned the water back on, and the drip was now a stream. Wonderful.\n\nSo I did what any capable adult does: I texted my neighbor, Marcus, with a photo and the words \"please help, I'm so sorry.\"\n\nHe showed up in slippers, took one look, and said, \"Oh, you just put the washer in backwards.\" He fixed it in about ninety seconds. Then he stayed another twenty minutes, and we talked about nothing in particular while I mopped.\n\nThe faucet works perfectly now. But what I keep thinking about is how long I put off asking for help because I didn't want to be a bother. Turns out people often like being asked.\n\nNext week's goal: the squeaky door. With backup this time.",
+   "source": {
+    "id": "a_anthropic__claude-sonnet-5.5_p_blogs_14",
+    "model": "anthropic/claude-sonnet-5.5",
+    "style": "casual",
+    "domain": "blogs",
+    "raw_score": 0.999999
+   },
+   "words": 230
+  },
+  {
+   "key": "gemini",
+   "label": "Gemini",
+   "kind": "ai",
+   "text": "Great question! This trips a lot of people up, but it\u2019s actually pretty cool once you picture what\u2019s happening on a microscopic level.\n\nThe secret is that temperature is just an average. When you have a glass of water at room temperature, all the water molecules inside are constantly bouncing around and crashing into each other. Most of them are moving at a medium speed, some are moving super slow, and a few are moving really fast.\n\nEvaporation is basically a surface-level jailbreak. Even when the water is cool, a few of those extra-fast molecules near the top get bumped just right by their neighbors. That gives them enough energy to break free from the invisible \"stickiness\" holding them to the other water molecules, and they shoot off into the air as gas. Since this only happens at the surface, it\u2019s a slow process.\n\nBoiling, on the other hand, is total chaos. When you crank the heat up to 100\u00b0C (212\u00b0F), you\u2019re giving all the molecules enough energy to break free, not just the lucky ones at the top. That\u2019s why you see bubbles forming deep inside the pot\u2014the water is turning into gas everywhere at once and forcing its way out.\n\nSo, water doesn't actually need to boil to become a gas! Boiling is just the point where it happens everywhere at once instead of one molecule at a time.",
+   "source": {
+    "id": "a_google__gemini-4-hydrogen_p_eli5_01",
+    "model": "google/gemini-4-hydrogen",
+    "style": "persona",
+    "domain": "eli5",
+    "raw_score": 1.0
+   },
+   "words": 231
+  },
+  {
+   "key": "mixed",
+   "label": "AI + Human",
+   "kind": "mixed",
+   "text": "For example, a 1-year delay would reduce the BRAC Commission\u2019s projected savings by about $90 million, whereas a 4-year delay would reduce savings by about $796 million. The BRAC Commission expected $845.6 million, or 86.8 percent, of the $973.8 million implementation period savings to be achieved through personnel reductions. It expected that closing the Sacramento and San Antonio centers would eliminate 6,316 military and civilian positions. The personnel reductions were to start in fiscal year 1997 and be completed by the end of fiscal year 2000. The financial benefit of eliminating positions as early as possible becomes readily apparent when the impact is tracked into subsequent years. For example, the BRAC Commission projected that 1,378 positions would be eliminated in fiscal year 1997, which would save $31.8 million during the first year and $63.5 million every year thereafter.\n\nGAO reviewed the extent to which Title I assistance contributed to sustainable economic development in recipient countries and to the development of long-term markets for U.S. agricultural commodities. Title I provides for the sale of U.S. agricultural products to eligible countries on concessional credit terms. The program is intended to meet food needs while supporting economic development and expanding export markets. GAO found that Title I assistance can provide resources for development by making food available on favorable terms and by generating local currency proceeds when commodities are sold in recipient countries. Governments may use these proceeds to support agricultural production, infrastructure, or other development activities. However, the contribution of these activities to sustained economic growth depends on how the proceeds are used and on the recipient country\u2019s economic policies and administrative capacity.",
+   "source": {
+    "human_id": "h_gov_0266",
+    "human_dataset": "US government reports (GAO, CRS)",
+    "ai_id": "a_openai__gpt-6.1-terra_p_gov_06",
+    "ai_model": "openai/gpt-6.1-terra",
+    "note": "first paragraph human, second paragraph AI"
+   },
+   "words": 271
+  },
+  {
+   "key": "paraphrased",
+   "label": "Paraphrased",
+   "kind": "paraphrased",
+   "text": "Rather than attacking Caria, Agesilaus shifted his course toward Phrygia. He absorbed various reinforcements along the way, swiftly conquering city after city and seizing immense riches. This sudden campaign was widely recognized as a masterpiece of generalship. By utilizing the deceptive tactics permitted in wartime, he outmaneuvered Tissaphernes, proving the latter lacked true subtlety. Furthermore, Agesilaus shrewdly used the situation to enrich his associates. Because the influx of captured loot caused prices to plummet, he urged his friends to buy precious items, claiming he would soon lead his army back to the coast. He instructed his quartermasters to record the buyers and prices and secure the goods, allowing his friends to acquire vast wealth without spending their own money or depleting the public treasury. Additionally, when deserters offered to reveal hidden treasures to the king, Agesilaus ensured his friends were the ones to recover them, boosting both their fortunes and their status. Consequently, many people quickly sought his favor and friendship.",
+   "source": {
+    "id": "a_google__gemma-4-31b-it_p_books_11",
+    "model": "google/gemma-4-31b-it",
+    "style": "rewrite",
+    "domain": "books",
+    "raw_score": 1.0,
+    "note": "an AI model rewrote a public-domain human passage; chosen among the paraphrases that Vanguard flags"
+   },
+   "words": 161
+  }
+ ]
+}

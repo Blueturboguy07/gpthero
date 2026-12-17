@@ -1,0 +1,28 @@
+{
+ "version": 1,
+ "method": {
+  "name": "ctx",
+  "k": 2,
+  "clip_paragraph": false
+ },
+ "sentence": {
+  "coef": {
+   "ctx": 0.25066,
+   "para": 0.11286,
+   "doc": -0.02663
+  },
+  "intercept": -0.05828,
+  "highlight": 0.579
+ },
+ "mixed": {
+  "coef": {
+   "balance": 2.6405,
+   "min_run": 1.65553,
+   "p_doc_mid": 2.13392,
+   "spread": 0.32703
+  },
+  "intercept": -3.85014,
+  "prior": 0.3
+ },
+ "fitted_on": "dev half of the spliced documents: sentence model on 240 docs, mixed model on 400 docs"
+}

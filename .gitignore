@@ -1,0 +1,12 @@
+node_modules/
+.next*/
+engine/models/
+engine/logs/
+__pycache__/
+*.pyc
+.DS_Store
+.env*
+# Run-time stores only. (A bare "data/" also hid engine/data and a web route named "data".)
+/data/
+engine/features/*/data/
+.vercel

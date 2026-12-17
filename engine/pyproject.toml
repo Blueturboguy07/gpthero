@@ -1,0 +1,27 @@
+# Hosted build of the GPTHero engine (Vercel Functions, Python runtime).
+# It runs the 8-bit ONNX copy of the detector on a CPU: no PyTorch and no transformers package.
+# A local install still uses engine/requirements.txt (PyTorch, Apple GPU).
+[project]
+name = "gpthero-engine"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "onnxruntime==1.32.0",
+    "tokenizers==0.23.3",
+    "numpy==2.5.5",
+    "fastapi==0.168.0",
+    "starlette==1.10.0",
+    "pydantic==2.14.4",
+    "python-multipart==0.0.34",
+    "pypdf==7.3.1",
+    "python-docx==1.2.0",
+    "httpx==0.29.0",
+    "websockets>=15",
+    "ddgs==9.16.1",
+    "trafilatura==2.4.0",
+    "rapidfuzz==3.14.7",
+    "textstat==0.7.13",
+]
+
+[tool.vercel]
+entrypoint = "main:app"

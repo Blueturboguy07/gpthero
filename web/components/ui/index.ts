@@ -1,0 +1,21 @@
+// Shared UI components (read-only for package agents). See docs/BUILD.md.
+export { Button, ButtonLink, buttonClass } from "./button";
+export type { ButtonVariant, ButtonSize } from "./button";
+export { Badge } from "./badge";
+export { Card, FeatureCard } from "./card";
+export { Chip } from "./chip";
+export type { ChipTone } from "./chip";
+export { IconTile } from "./icon-tile";
+export { Tabs } from "./tabs";
+export type { TabItem } from "./tabs";
+export { Segmented } from "./segmented";
+export type { SegmentItem } from "./segmented";
+export { Tooltip } from "./tooltip";
+export { Modal } from "./modal";
+export { Accordion } from "./accordion";
+export type { FaqItem } from "./accordion";
+export { ToastProvider, useToast } from "./toast";
+export { RingGauge } from "./ring-gauge";
+export { Spinner } from "./spinner";
+export { TextLink } from "./text-link";
+export { ComingSoon } from "./coming-soon";

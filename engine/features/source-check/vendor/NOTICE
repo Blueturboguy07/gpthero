@@ -1,0 +1,14 @@
+GPTHero source-check: third-party code in this folder
+
+winnowing.py, seed_extend.py, normalize.py
+  Source: https://github.com/NoplagLabs/noplag-engine (commit aaf7839766460cf387e91b5a730aba8928db47d8)
+  Paths:  src/noplag_engine/fingerprinting/winnowing.py,
+          src/noplag_engine/alignment/seed_extend.py,
+          src/noplag_engine/ingestion/normalize.py
+  License: Apache License 2.0 (full text in LICENSE in this folder)
+  Changes: a three-line header comment was added to each file. The code is unchanged.
+
+The citation checks in ../verify.py are a Python port of ideas and rules from:
+  DSL4-Digital/RefExists public/verifier.js (MIT License, Copyright (c) 2026 DSL4 Digital, S.L.U.)
+  tingrui-huang/veracite veracite/judge.py and normalize.py (MIT License, Copyright (c) 2026 Tingrui Huang)
+The MIT license texts are in LICENSE-MIT-refexists and LICENSE-MIT-veracite in this folder.
