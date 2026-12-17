@@ -131,6 +131,13 @@ def default_model() -> str:
     return os.environ.get("LITMUS_LLM_MODEL", DEFAULT_MODEL)
 
 
+def served_model(model: str | None = None) -> str:
+    """The model name a result reports: the publik tier in the hosted version, else the local model that was asked for."""
+    if backend() == "publik":
+        return publik_model(model)
+    return model or default_model()
+
+
 class LLMError(_BaseError):
     """Raised for every LLM failure. Fields: code, message, status, details."""
 

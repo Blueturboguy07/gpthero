@@ -13,7 +13,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
-from llm_provider import chat
+from llm_provider import chat, served_model
 
 HERE = Path(__file__).resolve().parent
 VOCAB_PATH = HERE / "assets" / "vocab.json"
@@ -184,4 +184,4 @@ def alternatives(phrase: str, sentence: str, model: str = ALT_MODEL) -> dict:
                 continue
             seen.append(x)
         out[reg] = seen[:3]
-    return {"phrase": phrase, "registers": out, "model": model}
+    return {"phrase": phrase, "registers": out, "model": served_model(model)}

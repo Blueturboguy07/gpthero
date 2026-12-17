@@ -17,7 +17,7 @@ import difflib
 import re
 import time
 
-from llm_provider import chat
+from llm_provider import chat, served_model
 
 import ws_text
 
@@ -225,4 +225,4 @@ def proofread_iter(text: str, focus: str = "all", model: str = MODEL):
             t0 = time.monotonic()
             sugg = grammar_pass(text, c, taken_g, model) if p == "grammar" else clarity_pass(text, c, taken_c, model)
             yield {"pass": p, "chunk": step, "of": total, "suggestions": sugg,
-                   "seconds": round(time.monotonic() - t0, 2), "model": model}
+                   "seconds": round(time.monotonic() - t0, 2), "model": served_model(model)}
