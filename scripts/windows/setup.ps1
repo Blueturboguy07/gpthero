@@ -71,6 +71,17 @@ Get-ChildItem (Join-Path $Engine "features") -Filter requirements.txt -Recurse |
 uv pip install --python $py @reqs | Out-Host
 if ($LASTEXITCODE -ne 0) { Fail "Installing the engine packages failed (see the messages above)." }
 Ok "engine packages"
+# An NVIDIA card makes the AI detector about 10x faster than the CPU: swap in the CUDA build of PyTorch.
+if ((Have nvidia-smi) -and -not $env:GPTHERO_CPU_ONLY) {
+    $cuda = & $py -c "import torch; print(torch.cuda.is_available())" 2>$null
+    if ($cuda -ne "True") {
+        Write-Host "      NVIDIA graphics card found: installing the GPU version of PyTorch (about 2.5 GB)..."
+        uv pip install --python $py "torch==2.14.1+cu126" --index-url https://download.pytorch.org/whl/cu126 | Out-Host
+        $cuda = & $py -c "import torch; print(torch.cuda.is_available())" 2>$null
+    }
+    if ($cuda -eq "True") { Ok "AI detector runs on the graphics card" }
+    else { Write-Host "      The GPU version did not work here; the detector uses the CPU." -ForegroundColor Yellow }
+}
 
 # 4. Web app packages and build
 Step 4 "Web app (first time: a few minutes)"
@@ -97,7 +108,7 @@ if (Test-Path $EnvFile) {
     }
 }
 $providers = @(
-    @{ id = "commandcode"; name = "Command Code   (DeepSeek V4.1 Flash, recommended)"; key = "COMMANDCODE_API_KEY"; alt = @("COMMAND_CODE_API_KEY", "CMD_API_KEY"); url = "https://commandcode.ai/settings/keys" },
+    @{ id = "commandcode"; name = "Command Code   (DeepSeek V4.1 Flash Fast, recommended)"; key = "COMMANDCODE_API_KEY"; alt = @("COMMAND_CODE_API_KEY", "CMD_API_KEY"); url = "https://commandcode.ai/settings/keys" },
     @{ id = "openrouter";  name = "OpenRouter     (DeepSeek V4.1 Flash)"; key = "OPENROUTER_API_KEY"; alt = @(); url = "https://openrouter.ai/keys" },
     @{ id = "openai";      name = "OpenAI"; key = "OPENAI_API_KEY"; alt = @(); url = "https://platform.openai.com/api-keys" },
     @{ id = "gemini";      name = "Google Gemini"; key = "GEMINI_API_KEY"; alt = @("GOOGLE_API_KEY"); url = "https://aistudio.google.com/apikey" },
