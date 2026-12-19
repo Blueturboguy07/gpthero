@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { ChevronsRight, Copy, PenLine, Play, RotateCcw, SpellCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
+import { ScanProgress } from "./scan-progress";
 import { Spinner } from "@/components/ui/spinner";
 import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
@@ -117,6 +118,7 @@ export function ResultView({
   const [tempMark, setTempMark] = useState<Mark | null>(null);
   const [collapsed, setCollapsed] = useState(false);
   const docRef = useRef<HTMLDivElement>(null);
+  const scanWords = useMemo(() => wordCount(text), [text]);
   const editorRef = useRef<EditableTextHandle>(null);
   const marksRef = useRef<Mark[]>([]);
 
@@ -321,6 +323,7 @@ export function ResultView({
     <div className={cn("flex min-h-0 flex-col overflow-y-auto bg-white lg:flex-row lg:overflow-hidden", className)}>
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:order-2 max-lg:flex-none max-lg:border-t max-lg:border-line" aria-label="Document">
         <div ref={docRef} className="min-h-0 flex-1 lg:overflow-y-auto">
+          <ScanProgress running={status === "running"} words={scanWords} />
           <div className="mx-auto w-full max-w-[720px] px-6 pb-16 pt-8 sm:px-8 sm:pt-10">
             {documentHeader}
             {hz ? (
