@@ -1,0 +1,15 @@
+# GPTHero engine, GPU build (Cloud Run + NVIDIA L4): the full-precision Vanguard model on PyTorch/CUDA.
+FROM python:3.12-slim
+ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 LITMUS_HOSTED=1 LITMUS_BACKEND=torch LITMUS_DEVICE=cuda \
+    LITMUS_MODEL_CACHE=/app/models HF_HUB_OFFLINE=0
+WORKDIR /app
+RUN pip install "torch==2.15.0" "transformers==5.27.1" "safetensors==0.8.0" "huggingface_hub==2.7.0" \
+    "tokenizers==0.23.3" "numpy==2.5.5" "scikit-learn==1.10.0" "fastapi==0.168.0" "starlette==1.10.0" \
+    "pydantic==2.14.4" "python-multipart==0.0.34" "pypdf==7.3.1" "python-docx==1.2.0" "httpx==0.29.0" "websockets>=15" \
+    "ddgs==9.16.1" "trafilatura==2.4.0" "rapidfuzz==3.14.7" "textstat==0.7.13" "uvicorn==0.56.0"
+# Bake the model into the image (no download at start).
+RUN python -c "from transformers import AutoTokenizer, AutoModelForSequenceClassification as M; r='ShantanuT01/vanguard-ai-text-detector'; AutoTokenizer.from_pretrained(r, cache_dir='/app/models'); M.from_pretrained(r, cache_dir='/app/models')"
+COPY . .
+RUN mkdir -p models
+ENV HF_HUB_OFFLINE=1
+CMD ["python", "serve_cloudrun.py"]

@@ -15,3 +15,5 @@
 /Dockerfile
 /.gcloudignore
 /serve_cloudrun.py
+/Dockerfile.gpu
+/.gcloudignore-gpu
