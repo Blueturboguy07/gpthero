@@ -13,6 +13,8 @@ import { wordCount } from "@/lib/scan/analysis";
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
+import { clearRunFor, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { changedRanges, changedWordCount } from "@/lib/scan/word-diff";
 import { AiTab, sentenceMarks } from "./ai-tab";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
 import { HighlightedText } from "./highlighted-text";
@@ -62,6 +64,9 @@ export interface ResultViewProps {
 }
 
 const NO_TABS: ResultTab[] = [];
+
+/** Words that the humanizer changed from the previous version (document pane, during a humanizer run). */
+const DIFF_COLOR = "#DFEEFF";
 
 const LEGENDS: Record<string, { color: string; label: string; underline?: boolean }[]> = {
   ai: [
@@ -123,6 +128,17 @@ export function ResultView({
     setSteps([]);
     setActiveMarkId(null);
   }
+
+  // A humanizer run of this text: the document shows the selected version, read-only, without the old AI highlights.
+  const run = useHumanizerRun();
+  const hz = run && run.original === text ? run : null;
+  const hzText = hz ? hz.versions[hz.cursor].text : null;
+  const hzPrev = hz && hz.cursor > 0 ? hz.versions[hz.cursor - 1].text : null;
+  const hzRanges = useMemo(() => (hzText !== null && hzPrev !== null ? changedRanges(hzPrev, hzText) : []), [hzText, hzPrev]);
+  const hzMarks = useMemo<Mark[]>(() => hzRanges.map(([start, end], i) => ({ start, end, color: DIFF_COLOR, id: `hz-${i}`, className: "animate-hz-flash" })), [hzRanges]);
+  // The run ends with the view of its text (leaving the page, or a new scan).
+  useEffect(() => () => clearRunFor(text), [text]);
+  const docText = hzText ?? current;
 
   const changed = current !== text;
   const defaultMarks = useMemo(() => (result ? sentenceMarks(result, "ai") : []), [result]);
@@ -218,15 +234,15 @@ export function ResultView({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(current);
+      await navigator.clipboard.writeText(docText);
       toast({ kind: "success", message: "Text copied." });
     } catch {
       toast({ kind: "error", message: "Copy failed. Your browser blocked the clipboard." });
     }
   };
 
-  const chars = current.length;
-  const words = wordCount(current);
+  const chars = docText.length;
+  const words = wordCount(docText);
 
   const panel = (
     <aside
@@ -270,14 +286,20 @@ export function ResultView({
       </div>
       <div className="sticky bottom-0 flex h-16 shrink-0 items-center justify-between gap-3 border-t border-line bg-white px-6">
         <div className="flex min-w-0 items-center gap-2">
-          <span
-            className={cn(
-              "shrink-0 rounded px-2 py-0.5 text-[11px] font-medium",
-              changed ? "bg-ai-100 text-ai-700" : "bg-gray-75 text-ink",
-            )}
-          >
-            {changed ? "Text changed" : "Text up-to-date"}
-          </span>
+          {hz ? (
+            <span className="shrink-0 rounded bg-blue-75 px-2 py-0.5 text-[11px] font-medium text-blue-600">
+              Version {hz.cursor + 1} of {hz.versions.length}
+            </span>
+          ) : (
+            <span
+              className={cn(
+                "shrink-0 rounded px-2 py-0.5 text-[11px] font-medium",
+                changed ? "bg-ai-100 text-ai-700" : "bg-gray-75 text-ink",
+              )}
+            >
+              {changed ? "Text changed" : "Text up-to-date"}
+            </span>
+          )}
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-[12px] text-muted">
               {chars.toLocaleString("en-US")} characters · {words.toLocaleString("en-US")} words
@@ -285,7 +307,7 @@ export function ResultView({
           </span>
         </div>
         {onRescan ? (
-          <Button variant="dark" size="sm" className="h-9" disabled={!changed || status === "running"} onClick={() => onRescan(current)}>
+          <Button variant="dark" size="sm" className="h-9" disabled={!changed || status === "running" || !!hz} onClick={() => onRescan(current)}>
             Re-scan
           </Button>
         ) : null}
@@ -301,7 +323,29 @@ export function ResultView({
         <div ref={docRef} className="min-h-0 flex-1 lg:overflow-y-auto">
           <div className="mx-auto w-full max-w-[720px] px-6 pb-16 pt-8 sm:px-8 sm:pt-10">
             {documentHeader}
-            {legend.length && (result || marks?.length) ? (
+            {hz ? (
+              <div className="no-print mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted" data-testid="humanize-doc-header">
+                <span className="font-medium text-ink">{hz.versions[hz.cursor].label}</span>
+                {hz.cursor > 0 ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <span className="inline-block h-3 w-5 rounded-[3px]" style={{ backgroundColor: DIFF_COLOR }} />
+                    {changedWordCount(hzRanges, docText).toLocaleString("en-US")} words changed from the previous version
+                  </span>
+                ) : (
+                  <span>Your text before the humanizer</span>
+                )}
+                {hz.inFlight ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Spinner className="size-3 text-ai-500" />
+                    {stepLabel(hz.round, hz.step, hz.sweep)} runs now
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {hz ? (
+              <HighlightedText key={hz.cursor} text={docText} marks={hzMarks} className="min-h-[50vh]" />
+            ) : null}
+            {!hz && legend.length && (result || marks?.length) ? (
               <div className="no-print mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
                 <span className="font-medium text-ink">Highlights</span>
                 {legend.map((l) => (
@@ -318,7 +362,7 @@ export function ResultView({
                 </span>
               </div>
             ) : null}
-            {editable ? (
+            {hz ? null : editable ? (
               <EditableHighlightedText
                 ref={editorRef}
                 value={current}
@@ -358,12 +402,12 @@ export function ResultView({
             <Copy className="size-4" />
           </ToolButton>
           <span className="mx-1 h-5 w-px bg-line" />
-          {editable ? (
+          {editable && !hz ? (
             <ToolButton label="Edit text" onClick={() => editorRef.current?.focus()}>
               <PenLine className="size-4" />
             </ToolButton>
           ) : null}
-          {changed ? (
+          {changed && !hz ? (
             <ToolButton
               label="Undo all edits"
               onClick={() => {

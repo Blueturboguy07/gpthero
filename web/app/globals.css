@@ -222,6 +222,7 @@
   --animate-overlay-in: overlay-in 200ms ease-out both;
   --animate-toast-in: toast-in 400ms cubic-bezier(0.22, 1, 0.36, 1) both;
   --animate-slide-in: slide-in 250ms ease-out both;
+  --animate-hz-flash: hz-flash 1.8s ease-out;
 
   @keyframes fade-in {
     from { opacity: 0; transform: translateY(10px); }
@@ -259,6 +260,10 @@
     0% { opacity: 0; transform: translateX(110%); }
     60% { opacity: 1; transform: translateX(-8px); }
     100% { opacity: 1; transform: translateX(0); }
+  }
+  /* humanizer: a changed word flashes a stronger blue, then settles on its light highlight */
+  @keyframes hz-flash {
+    from { background-color: #a4ceff; }
   }
   @keyframes slide-in {
     from { transform: translateX(100%); }

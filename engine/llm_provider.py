@@ -122,6 +122,8 @@ def publik_model(model: str | None = None) -> str:
     """The publik tier for a model name: a tier name stays, any other name (an Ollama name) maps to LITMUS_PUBLIK_MODEL."""
     if model in PUBLIK_TIERS:
         return model  # type: ignore[return-value]
+    if model and "/" in model:
+        return model  # a pinned publik model, e.g. "anthropic/claude-sonnet-4-6"
     return os.environ.get("LITMUS_PUBLIK_MODEL", "").strip() or DEFAULT_PUBLIK_MODEL
 
 

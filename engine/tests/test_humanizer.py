@@ -39,9 +39,48 @@ def test_search_keeps_only_rewrites_that_lower_the_score(monkeypatch):
         return [[s.strip().replace("council", "board"), s.strip() + " The council council."] for s in sents]
 
     monkeypatch.setattr(hz_core, "alternatives", fake_alternatives)
+    monkeypatch.setattr(hz_core, "PRESCREEN_KEEP", 0)
     monkeypatch.setattr(hz_core, "rewrite", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("no LLM in this test")))
     r = hz_core.sentence_search(TEXT, sweeps=2, target_p=0.0)
     assert "council" not in r["text"]
     assert r["after"]["score"] < r["before"]["score"]
     assert r["swaps"] >= 2
     assert "12 buses" in r["text"] and r["text"].count("\n\n") == 1
+
+
+class _R:
+    def __init__(self, content, model="anthropic/claude-sonnet-4-6"):
+        self.content, self.model = content, model
+
+
+def test_claude_edit_parses_text_and_lost(monkeypatch):
+    monkeypatch.setattr(hz_core, "chat", lambda *a, **k: _R("<text>\n" + TEXT + "\n</text>\n<lost>\n- the date of the vote\n</lost>"))
+    r = hz_core.claude_edit(TEXT, TEXT.replace("approved", "passed"))
+    assert r["ok"] and r["text"] == TEXT and r["lost"] == ["the date of the vote"]
+    monkeypatch.setattr(hz_core, "chat", lambda *a, **k: _R("<text>Too short.</text><lost>none</lost>"))
+    cur = TEXT.replace("approved", "passed")
+    r = hz_core.claude_edit(TEXT, cur)
+    assert not r["ok"] and r["text"] == cur  # an answer that drops most of the text is not used
+
+
+def test_review_loop_stops_when_human(monkeypatch):
+    calls = {"n": 0}
+    monkeypatch.setattr(hz_core, "humanize", lambda t: {"text": t + " a", "llm_calls": 1})
+    monkeypatch.setattr(hz_core, "sentence_search", lambda t, deadline=None: {"text": t + " b", "calls": 1})
+    monkeypatch.setattr(hz_core, "quick_score", lambda t: {"p": 0.9, "key": 0.0, "score": 0.0})
+    monkeypatch.setattr(hz_core, "claude_edit", lambda o, c: {"text": c, "ok": True, "lost": [], "model": "m"})
+
+    def scan(t):
+        calls["n"] += 1
+        return {"class": "human" if calls["n"] == 3 else "ai", "ai_probability": 0.9 - 0.3 * calls["n"], "confidence": "high"}
+
+    monkeypatch.setattr(hz_core, "full_scan", scan)
+    r = hz_core.review_loop("start")
+    assert len(r["rounds"]) == 3 and r["scan"]["class"] == "human" and r["text"] == "start a b b"
+
+
+def test_prescreen_keeps_the_least_ai_rewrite_of_each_sentence(monkeypatch):
+    monkeypatch.setattr(hz_core, "PRESCREEN_KEEP", 1)
+    monkeypatch.setattr(hz_core.backend, "score_logits", lambda texts: [float(len(t)) for t in texts])
+    cands = [(0, "a long rewrite "), (0, "short "), (2, "xx "), (2, "x ")]
+    assert sorted(hz_core.prescreen(["s0 ", "s1 ", "s2 "], cands)) == [(0, "short "), (2, "x ")]

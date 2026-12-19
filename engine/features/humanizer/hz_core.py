@@ -215,48 +215,121 @@ def alternatives(text: str, sents: list[str], n: int = ALTS) -> list[list[str]]:
     return out
 
 
-def sentence_search(text: str, sweeps: int = SWEEPS, target_p: float = TARGET_P, deadline: float | None = None) -> dict:
-    """Greedy search: for each sentence, try its rewrites in place and keep the one that lowers the AI score most.
-    A sweep with no gain gets one whole-text rewrite as a push; the search stops when that does not help either."""
-    late = lambda: deadline is not None and time.time() > deadline
+SCORE_CHUNK = 2       # texts in one fan-out request
+SCORE_WORKERS = 16    # fan-out requests at the same time
+
+
+def _score_remote(url: str, texts: list[str]) -> list[dict]:
+    import json as _json
+    import urllib.request
+    from litmus_engine import config as _config
+    req = urllib.request.Request(url.rstrip("/") + "/v1/humanizer/score", data=_json.dumps({"texts": texts}).encode(),
+                                 method="POST", headers={"content-type": "application/json",
+                                                         "authorization": "Bearer " + (_config.ENGINE_SECRET or "")})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return _json.loads(r.read().decode())["scores"]
+
+
+def score_many(texts: list[str]) -> list[dict]:
+    """Quick scores of many texts. With LITMUS_SCORE_URL set (the hosted engine), the texts go out as parallel requests
+    to POST /v1/humanizer/score, so several engine copies score at the same time; a failed request is scored here."""
+    url = os.environ.get("LITMUS_SCORE_URL", "").strip()
+    if not url or len(texts) <= 1:
+        return [quick_score(t) for t in texts]
+    chunks = [texts[k:k + SCORE_CHUNK] for k in range(0, len(texts), SCORE_CHUNK)]
+
+    def one(chunk):
+        try:
+            return _score_remote(url, chunk)
+        except Exception:
+            return [quick_score(t) for t in chunk]
+
+    with ThreadPoolExecutor(max_workers=min(SCORE_WORKERS, len(chunks))) as ex:
+        return [x for part in ex.map(one, chunks) for x in part]
+
+
+PRESCREEN_KEEP = int(os.environ.get("LITMUS_HZ_PRESCREEN", "1"))  # rewrites of one sentence that get a full check (0 = all)
+
+
+def prescreen(sents: list[str], cands: list[tuple[int, str]]) -> list[tuple[int, str]]:
+    """Cheap first cut: score each rewritten sentence ALONE (a short model pass) and keep, for each sentence, the
+    PRESCREEN_KEEP rewrites that read least like AI. Only those get the full-document check."""
+    if PRESCREEN_KEEP <= 0 or not cands:
+        return cands
+    logits = [float(x) for x in backend.score_logits([c.strip() for _, c in cands])]
+    best: dict[int, list[tuple[float, str]]] = {}
+    for (i, c), lg in zip(cands, logits):
+        best.setdefault(i, []).append((lg, c))
+    return [(i, c) for i, xs in best.items() for _, c in sorted(xs, key=lambda x: x[0])[:PRESCREEN_KEEP]]
+
+
+def sweep_once(text: str, cur: dict | None = None) -> dict:
+    """One parallel sweep: the LLM writes rewrites of every sentence (calls side by side), the detector checks every
+    single-sentence swap at once (score_many), then the engine keeps the best mix of the swaps that helped.
+    With no helpful swap, one whole-text rewrite is tried as a push."""
     sents = split_sentences(text)
+    cur = cur or quick_score(text)
+    idx = [i for i, s in enumerate(sents) if words(s) >= 5]
+    groups = [idx[k:k + BATCH] for k in range(0, len(idx), BATCH)]
+    got = _parallel([lambda g=g: alternatives(text, [sents[i] for i in g]) for g in groups])
+    calls, cands = len(groups), []
+    for g, res in zip(groups, got):
+        if isinstance(res, Exception):
+            continue
+        for i, alts in zip(g, res):
+            tail = re.search(r"\s*$", sents[i]).group(0)
+            for alt in alts:
+                cands.append((i, alt + tail))
+    swap = lambda reps: "".join(reps.get(k, s) for k, s in enumerate(sents))
+    cands = prescreen(sents, cands)
+    scores = score_many([swap({i: c}) for i, c in cands])
+    passes = len(cands)
+    best_by: dict[int, tuple[str, dict]] = {}
+    for (i, c), sc in zip(cands, scores):
+        if better(sc, cur) and (i not in best_by or better(sc, best_by[i][1])):
+            best_by[i] = (c, sc)
+    if not best_by:
+        try:
+            push = rewrite(text, "voice", temperature=1.0); calls += 1
+        except Exception:
+            push = ""
+        if push and keeps_content(text, push):
+            sc = quick_score(push); passes += 1
+            if better(sc, cur):
+                return {"text": push, "changed": True, "swaps": 0, "pushed": True, "after": sc, "passes": passes, "calls": calls}
+        return {"text": text, "changed": False, "swaps": 0, "pushed": False, "after": cur, "passes": passes, "calls": calls}
+    order = sorted(best_by, key=lambda i: best_by[i][1]["key"])          # most helpful swap first
+    top = order[0]
+    mixes = {"single": {top: best_by[top][0]}}
+    if len(order) > 1:
+        mixes["all"] = {i: best_by[i][0] for i in order}
+    if len(order) > 3:
+        mixes["half"] = {i: best_by[i][0] for i in order[: (len(order) + 1) // 2]}
+    names = [n for n in mixes if n != "single"]
+    texts = {"single": swap(mixes["single"])}
+    results = {"single": best_by[top][1]}
+    for n, sc in zip(names, score_many([swap(mixes[n]) for n in names])):
+        texts[n], results[n] = swap(mixes[n]), sc
+    passes += len(names)
+    pick = min(results, key=lambda n: results[n]["key"])
+    return {"text": texts[pick], "changed": True, "swaps": len(mixes[pick]), "pushed": False, "after": results[pick],
+            "passes": passes, "calls": calls}
+
+
+def sentence_search(text: str, sweeps: int = SWEEPS, target_p: float = TARGET_P, deadline: float | None = None) -> dict:
+    """Parallel sweeps (sweep_once) until the AI probability is under target_p, a sweep finds no gain, or the deadline."""
     cur = quick_score(text)
-    start, passes, swaps, calls, done = cur, 1, 0, 0, 0
+    start, passes, swaps, calls, done, now = cur, 1, 0, 0, 0, text
     for _ in range(sweeps):
-        if cur["p"] < target_p or late():
+        if cur["p"] < target_p or (deadline is not None and time.time() > deadline):
             break
         done += 1
-        idx = [i for i, s in enumerate(sents) if words(s) >= 5]
-        groups = [idx[k:k + BATCH] for k in range(0, len(idx), BATCH)]
-        now = "".join(sents)
-        got = _parallel([lambda g=g: alternatives(now, [sents[i] for i in g]) for g in groups])
-        calls += len(groups)
-        moved = 0
-        for g, res in zip(groups, got):
-            if isinstance(res, Exception):
-                continue
-            for i, alts in zip(g, res):
-                if cur["p"] < target_p or late():
-                    break
-                tail = re.search(r"\s*$", sents[i]).group(0)
-                best_s, best = None, cur
-                for cand in alts:
-                    sc = quick_score("".join(sents[:i]) + cand + tail + "".join(sents[i + 1:])); passes += 1
-                    if better(sc, best):
-                        best_s, best = cand + tail, sc
-                if best_s is not None:
-                    sents[i], cur, swaps, moved = best_s, best, swaps + 1, moved + 1
-        if not moved and not late():
-            try:
-                push = rewrite("".join(sents), "voice", temperature=1.0); calls += 1
-            except Exception:
-                break
-            sc = quick_score(push) if push and keeps_content(text, push) else None
-            passes += 1 if sc else 0
-            if sc is None or not better(sc, cur):
-                break
-            sents, cur = split_sentences(push), sc
-    return {"text": "".join(sents), "before": start, "after": cur, "passes": passes, "swaps": swaps, "calls": calls, "sweeps": done}
+        r = sweep_once(now, cur)
+        passes += r["passes"]; calls += r["calls"]; swaps += r["swaps"]
+        if not r["changed"]:
+            break
+        now, cur = r["text"], r["after"]
+    return {"text": now, "before": start, "after": cur, "passes": passes, "swaps": swaps, "calls": calls, "sweeps": done}
 
 
 def humanize(text: str) -> dict:
@@ -283,3 +356,125 @@ def humanize(text: str) -> dict:
     return {"text": new, "changed": changed > 0, "parts": len(out),
             "before": {"ai_probability": round(before["p"], 4)}, "after": {"ai_probability": round(after["p"], 4)},
             "after_style_rewrites": stage1, "detector_passes": passes, "llm_calls": calls, "model": served_model(None), "seconds": round(time.time() - t0, 2)}
+
+
+# ---------------------------------------------------------------- review loop (humanize -> Claude edit -> scan)
+EDITOR_MODEL = os.environ.get("LITMUS_HUMANIZER_EDITOR", "anthropic/claude-sonnet-4-6")
+MAX_ROUNDS = 5
+ROUND_SECONDS = float(os.environ.get("LITMUS_HUMANIZER_ROUND_SECONDS", "100"))  # search time in one round
+EDITOR_SYSTEM = (
+    "You are a careful copy editor. You get an ORIGINAL text and a REWRITE of it. The rewrite was made on purpose to "
+    "sound less machine-written, so its plain, uneven, slightly informal style is wanted. Your job is small repairs only:\n"
+    "1. Fix every place where the rewrite lost, added or changed a fact, name, number, claim or the meaning of the original.\n"
+    "2. Fix a sentence that is broken, confusing or does not connect to the sentences around it, so the text flows in the "
+    "same order of ideas as the original.\n"
+    "Change as few words as you can. Leave every other sentence exactly as it is, word for word. Do not polish, do not make "
+    "the style more formal or more even, do not add transitions, em dashes, summaries or new sentences.\n"
+    "Reply in exactly this form and nothing else:\n<text>\nthe repaired rewrite\n</text>\n<lost>\nnone, or one line for each "
+    "fact or meaning of the original that is still missing or changed\n</lost>"
+)
+_TAG = lambda tag: re.compile(rf"<{tag}>\s*(.*?)\s*</{tag}>", re.S)
+
+
+def claude_edit(original: str, current: str) -> dict:
+    """The review step: Claude compares the rewrite with the original and makes small repairs for meaning and flow."""
+    r = chat([{"role": "system", "content": EDITOR_SYSTEM},
+              {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{current}"}],
+             model=EDITOR_MODEL, options={"temperature": 0.2, "num_predict": 300 + int(words(current) * 2.5)}, timeout=120)
+    m, l = _TAG("text").search(r.content or ""), _TAG("lost").search(r.content or "")
+    text = clean(m.group(1)) if m else ""
+    if not text or not (0.6 * words(current) <= words(text) <= 1.5 * words(current)):
+        return {"text": current, "ok": False, "lost": [], "model": r.model}
+    lost = [x.strip("-• ").strip() for x in (l.group(1) if l else "").splitlines()]
+    lost = [x for x in lost if x and x.lower().rstrip(".") != "none"]
+    return {"text": text, "ok": True, "lost": lost, "model": r.model}
+
+
+def full_scan(text: str) -> dict:
+    from litmus_engine.detect import detect
+    d = detect(text, {"stats": False, "paragraphs": False})["document"]
+    return {"class": d["class"], "confidence": d.get("confidence"), "ai_probability": d["ai_probability"]}
+
+
+def review_round(original: str, current: str, round_no: int = 1) -> dict:
+    """One round: humanize `current` (round 1: style rewrites + search; later: search only), Claude repairs it against
+    `original`, then a full scan. The caller repeats rounds until the class is human."""
+    t0 = time.time()
+    if round_no <= 1:
+        global TIME_BUDGET_S
+        keep, TIME_BUDGET_S = TIME_BUDGET_S, ROUND_SECONDS
+        try:
+            h = humanize(current)
+        finally:
+            TIME_BUDGET_S = keep
+        humanized, calls = h["text"], h["llm_calls"]
+    else:
+        s = sentence_search(current, deadline=t0 + ROUND_SECONDS)
+        humanized, calls = s["text"], s["calls"]
+    after_humanize = quick_score(humanized)
+    e = claude_edit(original, humanized)
+    scan = full_scan(e["text"])
+    return {"text": e["text"], "round": round_no, "done": scan["class"] == "human", "scan": scan,
+            "after_humanize": {"ai_probability": round(after_humanize["p"], 4)},
+            "editor": {"model": e["model"], "applied": e["ok"], "lost": e["lost"]},
+            "llm_calls": calls + 1, "seconds": round(time.time() - t0, 2)}
+
+
+def review_loop(text: str, max_rounds: int = MAX_ROUNDS) -> dict:
+    """The full loop in one process (tests and scripts; the web app calls review_round once per request)."""
+    cur, rounds, best = text, [], None
+    for k in range(1, max_rounds + 1):
+        r = review_round(text, cur, k)
+        rounds.append({x: r[x] for x in ("round", "scan", "after_humanize", "editor", "llm_calls", "seconds")})
+        cur = r["text"]
+        if best is None or r["scan"]["ai_probability"] < best["scan"]["ai_probability"]:
+            best = r
+        if r["done"]:
+            break
+    return {"text": best["text"], "scan": best["scan"], "rounds": rounds}
+
+
+# ---------------------------------------------------------------- one step per request (the live UI drives the schedule)
+STEPS = ("styles", "sweep", "review", "scan")
+
+
+def _by_parts(text: str, fn) -> list:
+    """Run fn on each part of at least MIN_PART_WORDS words, side by side; short parts stay as they are."""
+    parts = parts_of(text)
+    todo = [k for k, p in enumerate(parts) if words(p) >= MIN_PART_WORDS]
+    res = _parallel([lambda k=k: fn(parts[k]) for k in todo])
+    out = list(parts)
+    errors = [r for r in res if isinstance(r, Exception)]
+    if res and len(errors) == len(res):
+        raise errors[0]
+    return out, todo, res
+
+
+def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
+    t0 = time.time()
+    base = {"step": step, "round": round_no}
+    if step == "styles":
+        out, todo, res = _by_parts(text, lambda p: humanize_part(p, second_pass=False))
+        for k, r in zip(todo, res):
+            if not isinstance(r, Exception):
+                out[k] = r["text"]
+        new = "\n\n".join(out)
+        changed = new.strip() != text.strip()
+        return {**base, "text": new if changed else text, "changed": changed,
+                "ai_probability": round(quick_score(new)["p"], 4), "seconds": round(time.time() - t0, 2)}
+    if step == "sweep":
+        out, todo, res = _by_parts(text, sweep_once)
+        swaps = 0
+        for k, r in zip(todo, res):
+            if not isinstance(r, Exception) and r["changed"]:
+                out[k] = r["text"]; swaps += max(1, r["swaps"])
+        new = "\n\n".join(out)
+        changed = swaps > 0
+        return {**base, "text": new if changed else text, "changed": changed, "swaps": swaps,
+                "ai_probability": round(quick_score(new if changed else text)["p"], 4), "seconds": round(time.time() - t0, 2)}
+    if step == "review":
+        e = claude_edit(original, text)
+        return {**base, "text": e["text"], "changed": e["text"] != text, "lost": e["lost"], "seconds": round(time.time() - t0, 2)}
+    if step == "scan":
+        return {**base, "text": text, **full_scan(text), "seconds": round(time.time() - t0, 2)}
+    raise ValueError(f"unknown step {step}")

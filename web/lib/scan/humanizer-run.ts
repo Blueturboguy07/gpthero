@@ -1,0 +1,451 @@
+"use client";
+
+// The live humanizer run (docs/humanizer-steps.md). The client runs the schedule, one engine step per request:
+//
+//   for round = 1..5:
+//       if round == 1: styles
+//       sweep, repeated while (changed and ai_probability >= 0.2 and sweeps in this round < 6)
+//       review
+//       scan  -> stop when class == "human"
+//
+// The run lives in module memory (like lib/scan/store.ts), so the result panel (controls) and the document pane
+// (the text of the selected version) read the same state. One run at a time.
+
+import { useSyncExternalStore } from "react";
+import { engineFetch, errorMessage } from "./engine";
+import { EngineError, type DocClass } from "./types";
+
+export type StepName = "styles" | "sweep" | "review" | "scan";
+export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
+
+export const MAX_ROUNDS = 5;
+const MAX_SWEEPS = 6;
+const SWEEP_TARGET = 0.2;
+
+export interface StepRequest {
+  original: string;
+  text: string;
+  step: StepName;
+  round: number;
+}
+
+export interface StepAnswer {
+  step: StepName;
+  round: number;
+  /** the new current version */
+  text: string;
+  seconds?: number;
+  changed?: boolean;
+  /** quick score (styles, sweep) or full scan score (scan), 0-1 */
+  ai_probability?: number;
+  /** sweep: sentences replaced */
+  swaps?: number;
+  /** review: meaning still missing */
+  lost?: string[];
+  /** scan */
+  class?: DocClass;
+  confidence?: string;
+}
+
+export type StepFn = (req: StepRequest, signal: AbortSignal) => Promise<StepAnswer>;
+
+export interface Version {
+  text: string;
+  /** "Original", "Round 1 · style rewrite", "Round 1 · sweep 2", "Round 1 · Claude review" */
+  label: string;
+  round: number;
+  step: StepName | "original";
+  /** quick score from the step that made this version */
+  quick?: number;
+  /** full AI scan of this version */
+  ai_probability?: number;
+  class?: DocClass;
+}
+
+/** One finished step (the step track and the round chips read it). */
+export interface StepLog {
+  round: number;
+  step: StepName;
+  /** sweep number in the round (sweep steps only) */
+  sweep?: number;
+  changed: boolean;
+  ai_probability?: number;
+  swaps?: number;
+  lost?: string[];
+  class?: DocClass;
+  seconds?: number;
+}
+
+export interface HumanizerRun {
+  id: number;
+  original: string;
+  scanId?: string;
+  status: RunStatus;
+  /** the round of the current (or next) step, 1..MAX_ROUNDS */
+  round: number;
+  /** the current (or next) step */
+  step: StepName;
+  /** number of the current (or next) sweep in this round, 1-based */
+  sweep: number;
+  /** a request is in flight */
+  inFlight: boolean;
+  /** Pause was pressed while a request was in flight: the run pauses when it ends. */
+  pausing: boolean;
+  stepStartedAt: number | null;
+  versions: Version[];
+  /** index of the selected version (the document pane shows it) */
+  cursor: number;
+  log: StepLog[];
+  lastScan: { round: number; class: DocClass; ai_probability: number; confidence?: string } | null;
+  error: { code: string; message: string } | null;
+  /** why the run ended */
+  outcome: "human" | "max_rounds" | "stopped" | null;
+}
+
+/** The real step function: one engine request (POST /api/engine/humanizer/step). */
+export const engineStep: StepFn = (req, signal) => engineFetch<StepAnswer>("humanizer/step", { json: req, signal });
+
+/** Errors that the publik layer already reports with its own notice (sign-in frame, "Get a plan"). */
+export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable"];
+
+let state: HumanizerRun | null = null;
+let seq = 0;
+let stepFn: StepFn = engineStep;
+let controller: AbortController | null = null;
+const listeners = new Set<() => void>();
+
+function emit() {
+  for (const l of listeners) l();
+}
+
+function set(patch: Partial<HumanizerRun>) {
+  if (!state) return;
+  state = { ...state, ...patch };
+  emit();
+}
+
+export function subscribe(fn: () => void): () => void {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function getRun(): HumanizerRun | null {
+  return state;
+}
+
+export function useHumanizerRun(): HumanizerRun | null {
+  return useSyncExternalStore(subscribe, getRun, () => null);
+}
+
+/** The working text of the schedule: the newest version (Undo and Redo only move the view). */
+function working(s: HumanizerRun): string {
+  return s.versions[s.versions.length - 1].text;
+}
+
+export function stepLabel(round: number, step: StepName, sweep?: number): string {
+  if (step === "styles") return `Round ${round} · style rewrite`;
+  if (step === "sweep") return `Round ${round} · sweep ${sweep ?? 1}`;
+  if (step === "review") return `Round ${round} · Claude review`;
+  return `Round ${round} · AI check`;
+}
+
+/**
+ * Start a run on `original` (the scanned text). `originalScan` is the result of that scan (the "Original" version
+ * shows its AI chance). `fn` replaces the engine step (tests, the dev mock). Any older run ends.
+ */
+export function startRun(opts: {
+  original: string;
+  scanId?: string;
+  originalScan?: { ai_probability: number; class: DocClass };
+  stepFn?: StepFn;
+}) {
+  controller?.abort();
+  controller = null;
+  stepFn = opts.stepFn ?? engineStep;
+  state = {
+    id: ++seq,
+    original: opts.original,
+    scanId: opts.scanId,
+    status: "running",
+    round: 1,
+    step: "styles",
+    sweep: 1,
+    inFlight: false,
+    pausing: false,
+    stepStartedAt: null,
+    versions: [{ text: opts.original, label: "Original", round: 0, step: "original", ...opts.originalScan }],
+    cursor: 0,
+    log: [],
+    lastScan: null,
+    error: null,
+    outcome: null,
+  };
+  emit();
+  void loop(state.id);
+}
+
+async function loop(runId: number) {
+  for (;;) {
+    const s = state;
+    if (!s || s.id !== runId || s.status !== "running" || s.inFlight) return;
+    if (s.pausing) {
+      set({ status: "paused", pausing: false });
+      return;
+    }
+    const ac = new AbortController();
+    controller = ac;
+    const req: StepRequest = { original: s.original, text: working(s), step: s.step, round: s.round };
+    set({ inFlight: true, stepStartedAt: Date.now(), error: null });
+    let ans: StepAnswer;
+    try {
+      ans = await stepFn(req, ac.signal);
+    } catch (e) {
+      if (state?.id !== runId) return;
+      if (ac.signal.aborted || (e as Error)?.name === "AbortError") {
+        // Stop (or a new run) aborted the request: the step is not recorded.
+        set({ inFlight: false, stepStartedAt: null });
+        return;
+      }
+      const code = e instanceof EngineError ? e.code : "error";
+      set({ inFlight: false, pausing: false, stepStartedAt: null, status: "error", error: { code, message: errorMessage(e) } });
+      return;
+    }
+    if (state?.id !== runId || ac.signal.aborted) return;
+    controller = null;
+    apply(ans);
+  }
+}
+
+/** Record one step answer and move the schedule on. */
+function apply(ans: StepAnswer) {
+  const s = state;
+  if (!s) return;
+  const prev = working(s);
+  const versions = [...s.versions];
+  let cursor = s.cursor;
+  const followNewest = cursor === versions.length - 1;
+  const text = typeof ans.text === "string" && ans.text.trim() ? ans.text : prev;
+  const changed = s.step !== "scan" && text !== prev && ans.changed !== false;
+  const entry: StepLog = { round: s.round, step: s.step, changed, seconds: ans.seconds };
+  if (s.step === "sweep") entry.sweep = s.sweep;
+  if (typeof ans.ai_probability === "number") entry.ai_probability = ans.ai_probability;
+  if (typeof ans.swaps === "number") entry.swaps = ans.swaps;
+  if (ans.lost?.length) entry.lost = ans.lost;
+
+  if (changed) {
+    versions.push({
+      text,
+      label: stepLabel(s.round, s.step, s.sweep),
+      round: s.round,
+      step: s.step,
+      quick: s.step === "review" ? undefined : ans.ai_probability,
+    });
+    if (followNewest) cursor = versions.length - 1;
+  }
+
+  const patch: Partial<HumanizerRun> = { versions, cursor, log: [...s.log, entry], inFlight: false, stepStartedAt: null };
+
+  switch (s.step) {
+    case "styles":
+      patch.step = "sweep";
+      patch.sweep = 1;
+      break;
+    case "sweep": {
+      const again = changed && (ans.ai_probability ?? 1) >= SWEEP_TARGET && s.sweep < MAX_SWEEPS;
+      if (again) patch.sweep = s.sweep + 1;
+      else patch.step = "review";
+      break;
+    }
+    case "review":
+      patch.step = "scan";
+      break;
+    case "scan": {
+      const cls: DocClass = ans.class ?? ((ans.ai_probability ?? 1) >= 0.5 ? "ai" : "human");
+      const p = ans.ai_probability ?? 1;
+      entry.class = cls;
+      const last = versions.length - 1;
+      versions[last] = { ...versions[last], ai_probability: p, class: cls };
+      patch.lastScan = { round: s.round, class: cls, ai_probability: p, confidence: ans.confidence };
+      if (cls === "human") {
+        patch.status = "done";
+        patch.outcome = "human";
+        patch.pausing = false;
+        patch.cursor = last;
+      } else if (s.round >= MAX_ROUNDS) {
+        patch.status = "done";
+        patch.outcome = "max_rounds";
+        patch.pausing = false;
+        patch.cursor = bestIndex(versions);
+      } else {
+        patch.round = s.round + 1;
+        patch.step = "sweep";
+        patch.sweep = 1;
+      }
+      break;
+    }
+  }
+  set(patch);
+}
+
+/** The version with the lowest scanned AI chance (the newest one on a tie). */
+export function bestIndex(versions: Version[]): number {
+  let best = versions.length - 1;
+  let bestP = Infinity;
+  versions.forEach((v, i) => {
+    if (typeof v.ai_probability === "number" && v.ai_probability <= bestP) {
+      bestP = v.ai_probability;
+      best = i;
+    }
+  });
+  return best;
+}
+
+/** Pause: the request in flight finishes and is recorded, then the run waits. */
+export function pauseRun() {
+  const s = state;
+  if (!s || s.status !== "running") return;
+  if (s.inFlight) set({ pausing: true });
+  else set({ status: "paused" });
+}
+
+/** Play: go on with the schedule from where it was. After an error it tries the failed step again. */
+export function playRun() {
+  const s = state;
+  if (!s) return;
+  if (s.status === "running") {
+    if (s.pausing) set({ pausing: false });
+    return;
+  }
+  if (s.status !== "paused" && s.status !== "error") return;
+  set({ status: "running", pausing: false, error: null });
+  void loop(s.id);
+}
+
+/** Stop: end the run now (the request in flight is dropped) and keep the versions. */
+export function stopRun() {
+  const s = state;
+  if (!s || s.status === "done" || s.status === "stopped") return;
+  controller?.abort();
+  controller = null;
+  set({ status: "stopped", outcome: "stopped", inFlight: false, pausing: false, stepStartedAt: null });
+}
+
+export function selectVersion(i: number) {
+  const s = state;
+  if (!s) return;
+  const k = Math.max(0, Math.min(s.versions.length - 1, i));
+  if (k !== s.cursor) set({ cursor: k });
+}
+
+export function undo() {
+  if (state) selectVersion(state.cursor - 1);
+}
+
+export function redo() {
+  if (state) selectVersion(state.cursor + 1);
+}
+
+/** Revert: select the original. During a run it pauses first. */
+export function revertRun() {
+  const s = state;
+  if (!s) return;
+  if (s.status === "running") pauseRun();
+  selectVersion(0);
+}
+
+/** End and forget the run (the document pane goes back to the scan). */
+export function clearRun() {
+  controller?.abort();
+  controller = null;
+  if (state) {
+    state = null;
+    emit();
+  }
+}
+
+/** Forget the run of `original` (the result view of that text went away). */
+export function clearRunFor(original: string) {
+  if (state && state.original === original) clearRun();
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Dev-only mock: localStorage["gpthero:mock-humanizer"] = "1" makes the run use scripted answers (1-2 s each,
+// a few words changed per step, human after round 2). "max": still AI after 5 rounds (round 3 is the best).
+// "fail": the first Claude review fails once (the "Try again" path). Never in production builds.
+
+function mockMode(): string | null {
+  if (process.env.NODE_ENV === "production" || typeof window === "undefined") return null;
+  try {
+    const v = window.localStorage.getItem("gpthero:mock-humanizer");
+    return v === "1" || v === "max" || v === "fail" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+export function mockEnabled(): boolean {
+  return mockMode() !== null;
+}
+
+let mockFailed = false;
+const MOCK_MAX_SCANS = [0.62, 0.48, 0.39, 0.44, 0.51];
+
+const SWAP_WORDS = ["plainly", "often", "really", "still", "simply", "mostly", "quietly", "rather", "fairly", "just", "kind of", "honestly"];
+
+function mockRewrite(text: string, seed: number, count: number): string {
+  const parts = text.split(/(\s+)/);
+  const idx: number[] = [];
+  parts.forEach((p, i) => {
+    if (/^[A-Za-z]{5,}[,.;:]?$/.test(p)) idx.push(i);
+  });
+  if (!idx.length) return text + " Really.";
+  for (let k = 0; k < count; k++) {
+    const i = idx[(seed * 7 + k * 13) % idx.length];
+    const m = /^([A-Za-z]+)([,.;:]?)$/.exec(parts[i]);
+    if (!m) continue;
+    let w = SWAP_WORDS[(seed + k * 5) % SWAP_WORDS.length];
+    if (/^[A-Z]/.test(m[1])) w = w[0].toUpperCase() + w.slice(1);
+    parts[i] = w + m[2];
+  }
+  return parts.join("");
+}
+
+/** Scripted answers. Round 1: styles, sweeps 1-3 (the 3rd finds nothing), review, scan AI. Round 2: two sweeps, review without change, scan human. */
+export const mockStep: StepFn = (req, signal) =>
+  new Promise<StepAnswer>((resolve, reject) => {
+    const delay = 1000 + Math.round(Math.random() * 1000);
+    const mode = mockMode();
+    if (req.step === "styles") mockFailed = false;
+    const sweepsSoFar = (mockSweeps.get(`${req.round}`) ?? 0) + (req.step === "sweep" ? 1 : 0);
+    if (req.step === "sweep") mockSweeps.set(`${req.round}`, sweepsSoFar);
+    if (req.step === "styles") mockSweeps.clear();
+    const t = setTimeout(() => {
+      const seed = req.round * 11 + sweepsSoFar * 3 + req.step.length;
+      const base = { step: req.step, round: req.round, seconds: delay / 1000 };
+      if (req.step === "styles") return resolve({ ...base, text: mockRewrite(req.text, seed, 4), changed: true, ai_probability: 0.71 });
+      if (req.step === "sweep") {
+        const script = req.round === 1 ? [0.58, 0.41, 0.41] : [0.27, 0.14];
+        const p = script[Math.min(sweepsSoFar, script.length) - 1];
+        const last = sweepsSoFar >= script.length && req.round === 1;
+        const text = last ? req.text : mockRewrite(req.text, seed, 3);
+        return resolve({ ...base, text, changed: !last, swaps: last ? 0 : 3, ai_probability: p });
+      }
+      if (req.step === "review" && mode === "fail" && !mockFailed) {
+        mockFailed = true;
+        return reject(new EngineError(502, "llm_failed", "The review model did not answer (mock)."));
+      }
+      if (req.step === "review") {
+        if (req.round === 1) return resolve({ ...base, text: mockRewrite(req.text, seed + 1, 2), changed: true, lost: [] });
+        return resolve({ ...base, text: req.text, changed: false, lost: [] });
+      }
+      if (mode === "max") return resolve({ ...base, text: req.text, class: "ai", confidence: "moderate", ai_probability: MOCK_MAX_SCANS[req.round - 1] ?? 0.5 });
+      if (req.round === 1) return resolve({ ...base, text: req.text, class: "ai", confidence: "moderate", ai_probability: 0.62 });
+      return resolve({ ...base, text: req.text, class: "human", confidence: "moderate", ai_probability: 0.12 });
+    }, delay);
+    signal.addEventListener("abort", () => {
+      clearTimeout(t);
+      reject(new DOMException("Aborted", "AbortError"));
+    });
+  });
+
+const mockSweeps = new Map<string, number>();

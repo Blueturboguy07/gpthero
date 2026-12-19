@@ -1,0 +1,494 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AlertCircle, Check, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2, X } from "lucide-react";
+import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { pct } from "@/lib/scan/analysis";
+import { startScan } from "@/lib/scan/store";
+import {
+  MAX_ROUNDS,
+  QUIET_CODES,
+  bestIndex,
+  clearRun,
+  pauseRun,
+  playRun,
+  redo,
+  revertRun,
+  selectVersion,
+  stopRun,
+  undo,
+  type HumanizerRun,
+  type StepLog,
+  type StepName,
+  type Version,
+} from "@/lib/scan/humanizer-run";
+
+type StageState = "done" | "active" | "waiting" | "error" | "pending" | "skipped";
+
+interface Stage {
+  key: StepName;
+  label: string;
+  state: StageState;
+  detail?: ReactNode;
+}
+
+const NOW_LINE: Record<StepName, (run: HumanizerRun) => string> = {
+  styles: () => "Writing 3 style rewrites and keeping the one that reads most human.",
+  sweep: (r) => `Sweep ${r.sweep}: rewriting each sentence 4 ways and keeping the rewrites that lower the AI score.`,
+  review: () => "Claude is checking the meaning against your original.",
+  scan: () => "Running a full AI check on this version.",
+};
+
+const STEP_NAME: Record<StepName, string> = {
+  styles: "the style rewrite",
+  sweep: "the sentence sweep",
+  review: "the Claude review",
+  scan: "the AI check",
+};
+
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** The four stages of the shown round, with their state and a short result. */
+function stagesOf(run: HumanizerRun): Stage[] {
+  const r = run.round;
+  const inRound = run.log.filter((l) => l.round === r);
+  const find = (step: StepName) => inRound.filter((l) => l.step === step);
+  const live = run.status === "running";
+  const ended = run.status === "done" || run.status === "stopped";
+  const stateFor = (step: StepName, done: boolean): StageState => {
+    if (run.step === step && !done) {
+      if (ended) return "pending";
+      if (run.status === "error") return "error";
+      return live ? "active" : "waiting";
+    }
+    return done ? "done" : "pending";
+  };
+
+  const styles = find("styles")[0];
+  const sweeps = find("sweep");
+  const review = find("review")[0];
+  const scan = find("scan")[0];
+  const sweepDone = sweeps.length > 0 && run.step !== "sweep";
+  const lastSweep: StepLog | undefined = sweeps[sweeps.length - 1];
+
+  const sweepState = run.step === "sweep" ? stateFor("sweep", false) : sweepDone ? "done" : "pending";
+  const sweepLabel =
+    run.step === "sweep" && !ended ? `Sentence sweep ${run.sweep}` : sweeps.length > 1 ? `Sentence sweeps (${sweeps.length})` : "Sentence sweep";
+
+  return [
+    {
+      key: "styles",
+      label: "Rewrite styles",
+      state: r === 1 ? stateFor("styles", !!styles) : "skipped",
+      detail:
+        r !== 1 ? "Round 1 only" : styles ? (styles.changed ? quick("New style kept", styles.ai_probability) : "Original style kept") : null,
+    },
+    {
+      key: "sweep",
+      label: sweepLabel,
+      state: sweepState,
+      detail: lastSweep
+        ? (run.step === "sweep" && !ended ? `Sweep ${lastSweep.sweep}: ` : "") +
+          (lastSweep.changed
+          ? quick(plural(lastSweep.swaps ?? 0, "sentence") + " rewritten", lastSweep.ai_probability)
+          : "No better sentences")
+        : null,
+    },
+    {
+      key: "review",
+      label: "Claude review",
+      state: stateFor("review", !!review),
+      detail: review ? (
+        review.lost?.length ? (
+          <span className="text-red-500">Meaning still missing: {review.lost.join("; ")}</span>
+        ) : review.changed ? (
+          "Small repairs made"
+        ) : (
+          "No changes needed"
+        )
+      ) : null,
+    },
+    {
+      key: "scan",
+      label: "AI check",
+      state: stateFor("scan", !!scan),
+      detail: scan ? (
+        <span className={cn("font-medium", scan.class === "human" ? "text-human-700" : scan.class === "mixed" ? "text-mixed-500" : "text-ai-700")}>
+          AI {pct(scan.ai_probability ?? 0)}%{scan.class === "human" ? " · human" : scan.class === "mixed" ? " · mixed" : ""}
+        </span>
+      ) : null,
+    },
+  ];
+}
+
+function quick(text: string, p?: number) {
+  return typeof p === "number" ? `${text} · AI ~${pct(p)}%` : text;
+}
+
+/**
+ * The live humanizer panel (below the AI rating while a run exists): round track, step track, what happens now,
+ * the controls (Pause / Play, Stop, Undo, Redo, Revert) and the version list. At the end: the result and
+ * "Scan this version".
+ */
+export function HumanizePanel({ run }: { run: HumanizerRun }) {
+  const router = useRouter();
+  const ended = run.status === "done" || run.status === "stopped";
+  const selected = run.versions[run.cursor];
+  const stages = stagesOf(run);
+  const steps = (
+    <ol className="flex flex-col gap-0.5 rounded-lg bg-sand/60 p-1.5" aria-label={`Steps of round ${run.round}`}>
+      {stages.map((s) => (
+        <StageRow key={s.key} stage={s} startedAt={s.state === "active" ? run.stepStartedAt : null} />
+      ))}
+    </ol>
+  );
+
+  const scanSelected = () => {
+    const text = selected.text;
+    const title = text.trim().split(/\s+/).slice(0, 6).join(" ");
+    clearRun();
+    void startScan({ text, kind: "humanizer", title, parentId: run.scanId });
+    router.push("/scan");
+  };
+
+  const statusWord =
+    run.status === "running"
+      ? run.pausing
+        ? "Pausing"
+        : "Humanizing"
+      : run.status === "paused"
+        ? "Paused"
+        : run.status === "error"
+          ? "Stopped by an error"
+          : run.status === "done"
+            ? "Finished"
+            : "Stopped";
+
+  return (
+    <section data-testid="humanize-panel" aria-label="Humanizer" className="min-w-0 overflow-hidden rounded-xl border border-line bg-white">
+      <div className="flex items-center gap-2 border-b border-line bg-sand px-4 py-2.5">
+        <Wand2 className="size-4 shrink-0 text-ink" strokeWidth={1.75} aria-hidden />
+        <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{statusWord}</span>
+        <span className="shrink-0 text-[13px] font-medium text-ink" data-testid="humanize-round">
+          Round {run.round} of {MAX_ROUNDS}
+        </span>
+      </div>
+
+      <div className="flex flex-col gap-4 px-4 py-4">
+        <RoundTrack run={run} />
+
+        {ended ? (
+          <>
+            <EndResult run={run} />
+            <div className="-mt-1 flex flex-wrap items-center gap-2">
+              <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={scanSelected} disabled={run.cursor === 0} arrow>
+                Scan this version
+              </Button>
+              <Button variant="ghost" size="md" onClick={clearRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
+                Close
+              </Button>
+              {run.cursor === 0 ? <p className="w-full text-[12px] leading-4 text-muted">The original is selected. Select a rewrite to scan it.</p> : null}
+            </div>
+          </>
+        ) : null}
+
+        {ended ? null : steps}
+        {ended ? null : <NowLine run={run} />}
+
+        <Controls run={run} />
+
+        <VersionList run={run} />
+
+        {ended ? steps : null}
+      </div>
+    </section>
+  );
+}
+
+/** Five segments, one per round: done rounds show the AI chance of their check, the current one pulses. */
+function RoundTrack({ run }: { run: HumanizerRun }) {
+  const ended = run.status === "done" || run.status === "stopped";
+  return (
+    <div className="grid grid-cols-5 gap-1.5" aria-hidden>
+      {Array.from({ length: MAX_ROUNDS }, (_, i) => {
+        const r = i + 1;
+        const scan = run.log.find((l) => l.round === r && l.step === "scan");
+        const current = r === run.round && !scan;
+        const done = !!scan;
+        return (
+          <div key={r} className="flex min-w-0 flex-col gap-1">
+            <span
+              className={cn(
+                "h-1.5 rounded-full",
+                done ? (scan.class === "human" ? "bg-human-500" : "bg-ink") : current ? (ended ? "bg-gray-200" : "bg-ai-500") : "bg-gray-75",
+                current && run.status === "running" && "animate-pulse-soft",
+              )}
+            />
+            <span className={cn("truncate text-[11px] leading-4", current || done ? "text-ink" : "text-muted")}>
+              R{r}
+              {done ? <span className="text-muted"> · {pct(scan.ai_probability ?? 0)}%</span> : null}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function StageRow({ stage, startedAt }: { stage: Stage; startedAt: number | null }) {
+  const icon =
+    stage.state === "done" ? (
+      <span className="flex size-5 items-center justify-center rounded-full bg-human-500 text-white">
+        <Check className="size-3" strokeWidth={3} />
+      </span>
+    ) : stage.state === "active" ? (
+      <Spinner className="size-5 text-ai-500" />
+    ) : stage.state === "waiting" ? (
+      <span className="flex size-5 items-center justify-center rounded-full bg-gray-75 text-ink">
+        <Pause className="size-3" strokeWidth={2.5} fill="currentColor" />
+      </span>
+    ) : stage.state === "error" ? (
+      <AlertCircle className="size-5 text-red-500" strokeWidth={2} />
+    ) : stage.state === "skipped" ? (
+      <span className="flex size-5 items-center justify-center text-[13px] text-gray-200">–</span>
+    ) : (
+      <span className="flex size-5 items-center justify-center">
+        <span className="size-2.5 rounded-full border-[1.5px] border-gray-200" />
+      </span>
+    );
+  return (
+    <li
+      aria-current={stage.state === "active" ? "step" : undefined}
+      className={cn(
+        "flex min-h-9 items-center gap-2.5 rounded-md px-2 py-1.5 transition-colors duration-300",
+        stage.state === "active" && "bg-white shadow-depth1",
+        (stage.state === "waiting" || stage.state === "error") && "bg-white",
+      )}
+    >
+      <span className="shrink-0" aria-hidden>
+        {icon}
+      </span>
+      <span className="flex min-w-0 flex-1 flex-col">
+        <span
+          className={cn(
+            "text-[13px] leading-5",
+            stage.state === "pending" || stage.state === "skipped" ? "text-muted" : "font-medium text-ink",
+          )}
+        >
+          {stage.label}
+          <span className="sr-only"> ({stage.state})</span>
+        </span>
+        {stage.detail ? <span className="text-[12px] leading-4 text-muted">{stage.detail}</span> : null}
+      </span>
+      {startedAt ? <Elapsed since={startedAt} /> : null}
+    </li>
+  );
+}
+
+function Elapsed({ since }: { since: number }) {
+  const [now, setNow] = useState(since);
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, []);
+  return <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">{Math.max(0, Math.floor((now - since) / 1000))} s</span>;
+}
+
+function NowLine({ run }: { run: HumanizerRun }) {
+  let line: ReactNode;
+  if (run.status === "error") {
+    const code = run.error?.code ?? "";
+    const msg =
+      code === "sign_in_required"
+        ? "Sign in with publik, then press Try again."
+        : code === "insufficient_credit"
+          ? "Add credit to your publik balance, then press Try again."
+          : code === "publik_unreachable"
+            ? "publik did not answer. Press Try again."
+            : run.error?.message || "The step did not finish.";
+    line = (
+      <span className={cn(QUIET_CODES.includes(code) ? "text-ink" : "text-red-500")}>
+        {STEP_NAME[run.step][0].toUpperCase() + STEP_NAME[run.step].slice(1)} did not finish. {msg}
+      </span>
+    );
+  } else if (run.status === "paused") {
+    line = `Paused. Press Play to continue with ${STEP_NAME[run.step]}.`;
+  } else if (run.pausing) {
+    line = `Pausing when ${STEP_NAME[run.step]} ends.`;
+  } else {
+    line = NOW_LINE[run.step](run);
+  }
+  return (
+    <p className="text-[13px] leading-5 text-ink" aria-live="polite" data-testid="humanize-now">
+      {line}
+    </p>
+  );
+}
+
+function EndResult({ run }: { run: HumanizerRun }) {
+  const rewrites = run.versions.length - 1;
+  const last = run.lastScan;
+  let title: string;
+  let body: string;
+  let good = false;
+  if (!rewrites) {
+    title = run.outcome === "stopped" ? "Stopped" : "No better rewrite";
+    body = "GPTHero found no rewrite that reads more human. The text is not changed.";
+  } else if (run.outcome === "human") {
+    good = true;
+    title = `Human after ${plural(run.round, "round")}`;
+    body = `AI chance ${pct(last?.ai_probability ?? 0)}%.` + (run.cursor === run.versions.length - 1 ? " The newest version is selected." : "");
+  } else if (run.outcome === "max_rounds") {
+    title = `Still ${last?.class === "mixed" ? "mixed" : "AI"} after ${plural(MAX_ROUNDS, "round")}: the best version is selected`;
+    const best = run.versions[bestIndex(run.versions)];
+    body = typeof best?.ai_probability === "number" ? `Best AI chance ${pct(best.ai_probability)}% (${best.label}).` : "";
+  } else {
+    title = `Stopped in round ${run.round}`;
+    body = `${plural(rewrites, "version")} kept. Select one, then scan it.`;
+  }
+  return (
+    <div
+      data-testid="humanize-result"
+      className={cn("flex items-start gap-2.5 rounded-lg px-3 py-2.5", good ? "bg-human-75" : "bg-ai-75")}
+      role="status"
+    >
+      {good ? (
+        <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-human-500 text-white">
+          <Check className="size-3" strokeWidth={3} />
+        </span>
+      ) : (
+        <AlertCircle className="mt-0.5 size-5 shrink-0 text-ai-700" strokeWidth={2} />
+      )}
+      <span className="min-w-0">
+        <span className="block text-[14px] font-semibold leading-5 text-ink">{title}</span>
+        {body ? <span className="block text-[12px] leading-4 text-muted">{body}</span> : null}
+      </span>
+    </div>
+  );
+}
+
+function IconButton({ label, onClick, disabled, children, testId }: { label: string; onClick: () => void; disabled?: boolean; children: ReactNode; testId?: string }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+      data-testid={testId}
+      className="flex size-8 shrink-0 items-center justify-center rounded-full text-ink ring-1 ring-inset ring-hairline transition-colors hover:bg-gray-50 focus-ring disabled:text-gray-200 disabled:hover:bg-transparent"
+    >
+      {children}
+    </button>
+  );
+}
+
+function Controls({ run }: { run: HumanizerRun }) {
+  const ended = run.status === "done" || run.status === "stopped";
+  const atStart = run.cursor === 0;
+  const atEnd = run.cursor === run.versions.length - 1;
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      {!ended ? (
+        <div className="flex items-center gap-2">
+          {run.status === "error" ? (
+            <Button data-testid="humanize-retry" variant="dark" size="sm" onClick={playRun} icon={<RotateCcw className="size-3.5" strokeWidth={2} aria-hidden />}>
+              Try again
+            </Button>
+          ) : run.status === "paused" || run.pausing ? (
+            <Button data-testid="humanize-play" variant="dark" size="sm" onClick={playRun} icon={<Play className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
+              Play
+            </Button>
+          ) : (
+            <Button data-testid="humanize-pause" variant="white" size="sm" onClick={pauseRun} icon={<Pause className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
+              Pause
+            </Button>
+          )}
+          <Button data-testid="humanize-stop" variant="white" size="sm" onClick={stopRun} icon={<Square className="size-3" strokeWidth={2} fill="currentColor" aria-hidden />}>
+            Stop
+          </Button>
+        </div>
+      ) : null}
+      <div className="flex items-center gap-1.5">
+        <IconButton testId="humanize-undo" label="Undo (previous version)" onClick={undo} disabled={atStart}>
+          <Undo2 className="size-4" strokeWidth={1.75} />
+        </IconButton>
+        <IconButton testId="humanize-redo" label="Redo (next version)" onClick={redo} disabled={atEnd}>
+          <Redo2 className="size-4" strokeWidth={1.75} />
+        </IconButton>
+        <Button
+          data-testid="humanize-revert"
+          variant="ghost"
+          size="sm"
+          className="px-2.5"
+          onClick={revertRun}
+          disabled={atStart && run.status !== "running"}
+          icon={<RotateCcw className="size-3.5" strokeWidth={2} aria-hidden />}
+        >
+          Revert to original
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function VersionList({ run }: { run: HumanizerRun }) {
+  const listRef = useRef<HTMLOListElement>(null);
+  const best = run.status === "done" && run.outcome === "max_rounds" ? bestIndex(run.versions) : -1;
+  const count = run.versions.length;
+
+  // Keep the selected row in view inside the list (never scroll the page).
+  useEffect(() => {
+    const list = listRef.current;
+    const row = list?.querySelector<HTMLElement>(`[data-index="${run.cursor}"]`);
+    if (!list || !row) return;
+    if (row.offsetTop < list.scrollTop) list.scrollTop = row.offsetTop;
+    else if (row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop + row.offsetHeight - list.clientHeight;
+  }, [run.cursor, count]);
+
+  return (
+    <div>
+      <p className="mb-1.5 flex items-baseline justify-between text-[12px] text-muted">
+        <span className="font-medium text-ink">Versions</span>
+        <span>
+          {run.cursor + 1} of {count}
+        </span>
+      </p>
+      <ol ref={listRef} className="relative max-h-48 overflow-y-auto rounded-lg border border-line" aria-label="Versions">
+        {run.versions.map((v: Version, i) => {
+          const sel = i === run.cursor;
+          const p = typeof v.ai_probability === "number" ? `AI ${pct(v.ai_probability)}%` : typeof v.quick === "number" ? `~${pct(v.quick)}%` : "";
+          return (
+            <li key={i} data-index={i} className={cn(i > 0 && "border-t border-line")}>
+              <button
+                type="button"
+                onClick={() => selectVersion(i)}
+                aria-current={sel ? "true" : undefined}
+                data-testid="humanize-version"
+                className={cn(
+                  "flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] leading-5 transition-colors focus-ring",
+                  sel ? "bg-blue-50 text-ink" : "text-ink hover:bg-gray-50",
+                )}
+              >
+                <span className={cn("size-1.5 shrink-0 rounded-full", sel ? "bg-blue-500" : "bg-transparent")} aria-hidden />
+                <span className={cn("min-w-0 flex-1 truncate", sel && "font-semibold")}>{v.label}</span>
+                {i === best ? <span className="shrink-0 rounded bg-human-100 px-1.5 text-[11px] font-medium text-human-700">best</span> : null}
+                <span
+                  className={cn("shrink-0 tabular-nums", typeof v.ai_probability === "number" ? "font-medium" : "text-muted")}
+                  title={typeof v.ai_probability === "number" ? "AI chance from a full AI check" : "Quick AI estimate from this step"}
+                >
+                  {p}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}

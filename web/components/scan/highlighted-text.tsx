@@ -94,6 +94,7 @@ export function HighlightedText({
               onMarkClick && "cursor-pointer",
               active && "ring-2 ring-ink/70",
               flashId === id && "animate-pulse-soft",
+              m.className,
             )}
             style={{
               backgroundColor: m.color,

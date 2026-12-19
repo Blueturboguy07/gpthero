@@ -17,6 +17,8 @@ export interface Mark {
   label?: string;
   /** stable id, used for focus and click callbacks */
   id?: string;
+  /** extra class of the highlighted span (for example an animation) */
+  className?: string;
 }
 
 /** What a result tab receives. */

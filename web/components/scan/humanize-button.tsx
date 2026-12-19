@@ -1,51 +1,31 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { useState } from "react";
 import { Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
-import { engineFetch, errorMessage } from "@/lib/scan/engine";
-import { startScan } from "@/lib/scan/store";
-import { EngineError } from "@/lib/scan/types";
-
-interface HumanizeAnswer {
-  text: string;
-  changed: boolean;
-  before: { ai_probability: number };
-  after: { ai_probability: number };
-}
+import { engineStep, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import type { DocClass } from "@/lib/scan/types";
+import { HumanizePanel } from "./humanize-panel";
 
 /**
  * "Humanize this text": shown right below the AI rating when the result is AI.
- * The engine rewrites the text (POST humanizer/humanize), then the new text gets a normal scan and its
- * result opens at /scan. `scanId` links the new scan to the one it came from.
+ * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
+ * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
+ * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
+ * `scanId` links that new scan to the one it came from.
  */
-export function HumanizeButton({ text, scanId }: { text: string; scanId?: string }) {
-  const router = useRouter();
-  const { toast } = useToast();
-  const [busy, setBusy] = useState(false);
+export function HumanizeButton({
+  text,
+  scanId,
+  originalScan,
+}: {
+  text: string;
+  scanId?: string;
+  originalScan?: { ai_probability: number; class: DocClass };
+}) {
+  const run = useHumanizerRun();
+  if (run && run.original === text) return <HumanizePanel run={run} />;
 
-  const run = async () => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      const r = await engineFetch<HumanizeAnswer>("humanizer/humanize", { json: { text } });
-      if (!r.changed || !r.text.trim()) {
-        toast({ kind: "info", message: "GPTHero found no rewrite that reads more human. The text is not changed." });
-        return;
-      }
-      const title = r.text.trim().split(/\s+/).slice(0, 6).join(" ");
-      void startScan({ text: r.text, kind: "humanizer", title, parentId: scanId });
-      router.push("/scan");
-    } catch (e) {
-      // A publik answer (sign-in, no credit) already shows its own notice.
-      const quiet = e instanceof EngineError && ["sign_in_required", "insufficient_credit", "publik_unreachable"].includes(e.code);
-      if (!quiet) toast({ kind: "error", message: errorMessage(e), action: { label: "Try again", onClick: () => void run() } });
-    } finally {
-      setBusy(false);
-    }
-  };
+  const start = () => startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
 
   return (
     <div>
@@ -53,11 +33,10 @@ export function HumanizeButton({ text, scanId }: { text: string; scanId?: string
         data-testid="humanize-button"
         variant="dark"
         size="md"
-        onClick={run}
-        loading={busy}
-        icon={busy ? undefined : <Wand2 className="size-4" strokeWidth={1.75} aria-hidden />}
+        onClick={start}
+        icon={<Wand2 className="size-4" strokeWidth={1.75} aria-hidden />}
       >
-        {busy ? "Humanizing" : "Humanize this text"}
+        Humanize this text
       </Button>
     </div>
   );
