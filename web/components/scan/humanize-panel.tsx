@@ -38,7 +38,7 @@ interface Stage {
 const NOW_LINE: Record<StepName, (run: HumanizerRun) => string> = {
   styles: () => "Writing 3 style rewrites and keeping the one that reads most human.",
   sweep: (r) => `Sweep ${r.sweep}: rewriting each sentence 4 ways and keeping the rewrites that lower the AI score.`,
-  review: () => "Claude is checking the meaning against your original.",
+  review: () => "Claude is checking each point of your original, and fixing only what it finds.",
   scan: () => "Running a full AI check on this version.",
 };
 
@@ -103,15 +103,7 @@ function stagesOf(run: HumanizerRun): Stage[] {
       key: "review",
       label: "Claude review",
       state: stateFor("review", !!review),
-      detail: review ? (
-        review.lost?.length ? (
-          <span className="text-red-500">Meaning still missing: {review.lost.join("; ")}</span>
-        ) : review.changed ? (
-          "Small repairs made"
-        ) : (
-          "No changes needed"
-        )
-      ) : null,
+      detail: review ? <MeaningDetail review={review} /> : null,
     },
     {
       key: "scan",
@@ -124,6 +116,23 @@ function stagesOf(run: HumanizerRun): Stage[] {
       ) : null,
     },
   ];
+}
+
+/** The meaning check: points kept, what the repair fixed, and what is still wrong (red). */
+function MeaningDetail({ review }: { review: StepLog }) {
+  const total = review.points_total;
+  const kept = total ? `${review.points_kept ?? total} of ${total} points kept` : null;
+  const fixed = review.fixed?.length ? `fixed ${plural(review.fixed.length, "problem")}` : null;
+  if (review.lost?.length) {
+    return (
+      <span className="text-red-500" data-meaning-lost>
+        {[kept, fixed].filter(Boolean).join(" · ")}
+        {kept || fixed ? ". " : ""}Still wrong: {review.lost.join("; ")}
+      </span>
+    );
+  }
+  if (!total && !fixed) return <>{review.changed ? "Small repairs made" : "No changes needed"}</>;
+  return <span title={review.fixed?.join("\n")}>{[kept ?? "Meaning kept", fixed ?? "no changes needed"].join(" · ")}</span>;
 }
 
 function quick(text: string, p?: number) {

@@ -22,11 +22,19 @@ export const MAX_ROUNDS = 5;
 const MAX_SWEEPS = 6;
 const SWEEP_TARGET = 0.2;
 
+/** One point of the original (the meaning checklist). The engine makes it at the first review; later reviews send it back. */
+export interface MeaningPoint {
+  point: string;
+  quote: string;
+}
+
 export interface StepRequest {
   original: string;
   text: string;
   step: StepName;
   round: number;
+  /** review: the checklist from the first review of this run, so every round checks the same points */
+  points?: MeaningPoint[];
 }
 
 export interface StepAnswer {
@@ -40,8 +48,14 @@ export interface StepAnswer {
   ai_probability?: number;
   /** sweep: sentences replaced */
   swaps?: number;
-  /** review: meaning still missing */
+  /** review: problems still there after the repair (a point changed or missing, a number missing, an unclear sentence) */
   lost?: string[];
+  /** review: problems the check found and the repair fixed */
+  fixed?: string[];
+  /** review: points of the original, and how many the text keeps */
+  points_total?: number;
+  points_kept?: number;
+  points?: MeaningPoint[];
   /** scan */
   class?: DocClass;
   confidence?: string;
@@ -72,6 +86,9 @@ export interface StepLog {
   ai_probability?: number;
   swaps?: number;
   lost?: string[];
+  fixed?: string[];
+  points_total?: number;
+  points_kept?: number;
   class?: DocClass;
   seconds?: number;
 }
@@ -100,6 +117,8 @@ export interface HumanizerRun {
   error: { code: string; message: string } | null;
   /** why the run ended */
   outcome: "human" | "max_rounds" | "stopped" | null;
+  /** the meaning checklist of the original (from the first review) */
+  points?: MeaningPoint[];
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
@@ -205,6 +224,7 @@ async function loop(runId: number) {
     const ac = new AbortController();
     controller = ac;
     const req: StepRequest = { original: s.original, text: working(s), step: s.step, round: s.round };
+    if (s.step === "review" && s.points?.length) req.points = s.points;
     set({ inFlight: true, stepStartedAt: Date.now(), error: null });
     let ans: StepAnswer;
     try {
@@ -241,6 +261,9 @@ function apply(ans: StepAnswer) {
   if (typeof ans.ai_probability === "number") entry.ai_probability = ans.ai_probability;
   if (typeof ans.swaps === "number") entry.swaps = ans.swaps;
   if (ans.lost?.length) entry.lost = ans.lost;
+  if (ans.fixed?.length) entry.fixed = ans.fixed;
+  if (typeof ans.points_total === "number") entry.points_total = ans.points_total;
+  if (typeof ans.points_kept === "number") entry.points_kept = ans.points_kept;
 
   if (changed) {
     versions.push({
@@ -254,6 +277,7 @@ function apply(ans: StepAnswer) {
   }
 
   const patch: Partial<HumanizerRun> = { versions, cursor, log: [...s.log, entry], inFlight: false, stepStartedAt: null };
+  if (s.step === "review" && !s.points?.length && ans.points?.length) patch.points = ans.points;
 
   switch (s.step) {
     case "styles":
@@ -445,8 +469,9 @@ export const mockStep: StepFn = (req, signal) =>
         return reject(new EngineError(502, "llm_failed", "The review model did not answer (mock)."));
       }
       if (req.step === "review") {
-        if (req.round === 1) return resolve({ ...base, text: mockRewrite(req.text, seed + 1, 2), changed: true, lost: [] });
-        return resolve({ ...base, text: req.text, changed: false, lost: [] });
+        if (req.round === 1)
+          return resolve({ ...base, text: mockRewrite(req.text, seed + 1, 2), changed: true, lost: [], fixed: ["Missing: a point of the original (mock)"], points_total: 8, points_kept: 8 });
+        return resolve({ ...base, text: req.text, changed: false, lost: [], points_total: 8, points_kept: 8 });
       }
       if (mode === "max") return resolve({ ...base, text: req.text, class: "ai", confidence: "moderate", ai_probability: MOCK_MAX_SCANS[req.round - 1] ?? 0.5 });
       if (req.round === 1) return resolve({ ...base, text: req.text, class: "ai", confidence: "moderate", ai_probability: 0.62 });

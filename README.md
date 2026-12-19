@@ -9,7 +9,7 @@ from a local language model.
 - Benchmark: AUROC 0.958 on 11,315 texts (5,442 human, 5,873 AI from 20 models).
 - High-confidence AI verdicts on human texts: 0.9%.
 - Local version: no account, no upload to a cloud service, no API key.
-- Hosted version: the same app on a server, with Sign in with publik. See "Hosted version" below.
+- Hosted version: the same app at https://gpthero.app, with Sign in with publik. See "Hosted version" below.
 
 ## What works
 
@@ -19,7 +19,7 @@ Each line below was run with real input on 2026-12-13.
 |---|---|---|
 | AI detector | `/`, `/scan` | Scans 250 to 60,000 characters. Verdict, AI / mixed / human split, sentence highlights, Advanced statistics, AI Vocab view. PDF, DOCX and TXT upload. |
 | Plagiarism | `/plagiarism-checker` | Searches the open web with keyless search, matches passages (winnowing + seed-extend), shows sources and matched words. |
-| Humanizer | `/humanizer` | Runs the same AI detection as the scanner. A "Humanize this text" button in the result rewrites the text and scans it again. |
+| Humanizer | `/humanizer` | A "Humanize this text" button in the result starts a live run of up to 5 rounds: style rewrites, sentence sweeps, a meaning check by Claude, and a full AI scan, until the scan says human. Pause, play, undo, redo and revert. See "Humanizer meaning check" below and `docs/humanizer-steps.md`. |
 | Grammar | `/grammar-check`, `/grammar-check/editor` | Harper rules in the browser plus the local model; Accept and Dismiss per issue. |
 | AI vocabulary | `/ai-vocabulary` | Marks 6,435 words and phrases that language models use much more often than people. |
 | Expert feedback | `/expert-feedback`, `/expert-feedback/review`, `/expert-feedback/grade` | Rubric review with scores per criterion and comments tied to sentences. 16 reviewer templates, custom reviewers, batch grading. |
@@ -37,7 +37,8 @@ Each line below was run with real input on 2026-12-13.
 |---|---|
 | `web/` | Next.js web app (site pages, scanner, result view, writing studio, dashboard) |
 | `engine/` | FastAPI engine with the detector (`docs/ENGINE.md`) and feature routers in `engine/features/` |
-| `engine/llm_provider.py` | the only interface to the local LLM (Ollama, `qwen2.5:7b`) |
+| `engine/llm_provider.py` | the only interface to a language model: the local LLM (Ollama, `qwen2.5:7b`) or, in the hosted version, the publik chat API |
+| `engine/Dockerfile`, `engine/Dockerfile.gpu` | container images of the engine for a CPU or an NVIDIA GPU server |
 | `scripts/` | `dev.sh` (start everything), `shot.sh` (headless screenshots) |
 | `docs/` | build guide (`docs/BUILD.md`), engine API (`docs/ENGINE.md`) |
 | `data/` | local data written at run time (scans, messages); not in git |
@@ -73,6 +74,8 @@ cd .. && python -m pytest -q engine/tests
 - Plagiarism finds verbatim and near-verbatim text only. Keyless web search can be slow or rate-limited.
 - Claim checks, expert feedback and the grammar model pass use a local 7B model. They can be wrong.
   A review takes about 30 to 60 seconds on an Apple silicon laptop.
+- The humanizer meaning check uses a language model (Claude Sonnet 4.6 in the hosted version). It can miss a change,
+  and it does not check style. Read the result before you use it.
 - The typing score of the writing report is a heuristic. It is not proof.
 - No browser extension, no Google Docs recording, no LMS connector (Canvas, Google Classroom).
   The pages mark these as planned.
@@ -81,6 +84,33 @@ cd .. && python -m pytest -q engine/tests
 - The local version has no accounts and no payments. The hosted version uses publik for both.
 - The "AI Patterns" tab of the result view is marked COMING SOON.
 - Not built: blog, press page, research-collaboration form, LMS sub-pages.
+
+## Humanizer meaning check
+
+The review step of each humanizer round checks that the rewrite still says what the original says.
+It does not look for faults to find. It works from a fixed checklist and needs evidence for each flag.
+
+1. Claude lists the points of the original once per run, each with an exact quote (temperature 0).
+   Every round checks the same list.
+2. For each point, a neutral check says kept, changed or missing, judged against the original sentences.
+   "Kept" is the normal answer. A changed point needs two exact quotes: the original words and the rewrite words.
+3. Code drops any flag whose quotes are not really in the two texts.
+4. Code checks that every number of the original is still in the rewrite. List labels ("2.") and ordinals
+   ("17th") are left to the point check.
+5. Only when the check finds a problem, Claude repairs that problem and nothing else. The check runs again.
+   A repair stays only when it leaves fewer problems (2 passes at most).
+
+The result line shows, for example, "12 of 12 points kept · fixed 2 problems". A problem that is still there shows in red.
+
+Test on 8 texts (2 runs each, 2026-12-19):
+
+| Case | Result |
+|---|---|
+| Original checked against itself | 0 flags on 7 texts; 1 true flag on a garbled sentence in the 8th |
+| Real humanizer rewrites | 6 flags, all true when read by hand |
+| Planted errors (changed numbers, reversed claims, a dropped sentence, a garbled sentence) | 6 of 6 caught |
+| Same answer on both runs | 18 of 18 checks |
+| Repairs | 10 of 10 problems fixed; only the problem sentences changed |
 
 ## Open-source parts
 
@@ -104,10 +134,16 @@ Bluesky (public Jetstream feed) and the Hacker News API. Their terms apply to th
 
 ## Hosted version
 
-The same code runs on a server (two Vercel projects: `web/` and `engine/`).
+The same code runs on servers. The web app is a Vercel project (`web/`). The engine runs on Google Cloud Run.
 
-- The engine uses an 8-bit ONNX copy of the detector on a CPU (`LITMUS_BACKEND=onnx`, no PyTorch).
-  `engine/scripts/quantize_model.py` makes the copy and tests it against the 32-bit model.
+| Engine | Model | Role |
+|---|---|---|
+| NVIDIA L4 GPU (`engine/Dockerfile.gpu`) | full-precision detector on PyTorch CUDA | serves all scans and humanizer steps |
+| CPU (`engine/Dockerfile`) | 8-bit ONNX copy (`LITMUS_BACKEND=onnx`) | fallback |
+
+- On the GPU, a 242-word scan takes about 0.5 s and a 1,328-word scan about 1.6 s.
+  The GPU and the CPU engine gave the same verdict on 94 of 100 test texts, and each was right on 94 of 100.
+- `engine/scripts/quantize_model.py` makes the 8-bit copy and tests it against the 32-bit model.
   `engine/data/calibration-int8.json` holds its own thresholds.
 - A hosted engine accepts only requests with its key (`LITMUS_ENGINE_SECRET`).
 - The web app is in hosted mode when `PUBLIK_APP_TOKEN` is set. Then each person signs in with

@@ -476,6 +476,185 @@ def claude_edit(original: str, current: str) -> dict:
     return {"text": text, "ok": True, "lost": lost, "model": r.model}
 
 
+# ---------------------------------------------------------------- meaning check (a checklist, not a hunt for faults)
+# Founder, 2026-12-19: the old review step both repaired and judged its own work, found "something wrong" to find
+# something, and a run ended "done" with "Meaning still missing" on screen. Now: the original's points are listed ONCE
+# (the same checklist every round), a neutral check at temperature 0 marks each point with quoted evidence, code throws
+# out any flag whose quote is not really in the text, numbers are checked by code, and only flagged points are repaired.
+JUDGE_MODEL = os.environ.get("LITMUS_HUMANIZER_JUDGE", EDITOR_MODEL)
+POINTS_SYSTEM = (
+    "You list the points of a TEXT: each idea a reader must take away. A point is one claim, fact, name, number, cause, "
+    "contrast, example or conclusion. Do not merge two ideas into one point and do not split one idea into two. Keep the "
+    "order of the text. Skip pure style, filler and transitions. For each point give `point`: a short plain statement of "
+    "it, and `quote`: the shortest run of exact words from the TEXT that carries it, copied character for character. "
+    "Give at most {cap} points."
+)
+POINTS_SCHEMA = {"type": "object", "properties": {"points": {"type": "array", "items": {"type": "object", "properties": {
+    "point": {"type": "string"}, "quote": {"type": "string"}}, "required": ["point", "quote"]}}}, "required": ["points"]}
+CHECK_SYSTEM = (
+    "You compare a REWRITE with numbered POINTS of an original text. Each point has a short label and the ORIGINAL WORDS "
+    "that carry it. Judge each point against its ORIGINAL WORDS; the label is only a name. The rewrite was made on purpose "
+    "in a plainer, less even, more informal style. Different words, shorter phrases, a new sentence order inside a "
+    "paragraph, and a casual tone all count as kept. Judge only meaning.\n"
+    "For each point give `verdict`:\n"
+    "- \"kept\": a reader of the rewrite comes away believing the same thing as a reader of the original words.\n"
+    "- \"changed\": a reader of the rewrite comes away believing something different: another fact, number or name, a "
+    "claim made clearly weaker or stronger, or the meaning reversed. A small shift of tone or emphasis is kept.\n"
+    "- \"missing\": no words in the rewrite carry this point.\n"
+    "For kept and changed, `quote` = the exact words of the REWRITE that carry the point, copied character for character. "
+    "For changed, also `original` = the exact original words that the rewrite contradicts or drops, copied character for "
+    "character. For changed and missing, `why` = one short line. Most rewrites keep every point; \"kept\" is the normal "
+    "answer.\n"
+    "Then `unclear`: only sentences of the REWRITE that a careful reader cannot understand, or that are not grammatical "
+    "English. Informal words, short sentences and fragments used on purpose are fine. For each give `quote` (the exact "
+    "sentence) and `why`. Most rewrites have none: an empty list is the normal answer."
+)
+CHECK_SCHEMA = {"type": "object", "properties": {
+    "points": {"type": "array", "items": {"type": "object", "properties": {
+        "n": {"type": "integer"}, "verdict": {"type": "string", "enum": ["kept", "changed", "missing"]},
+        "quote": {"type": "string"}, "original": {"type": "string"}, "why": {"type": "string"}}, "required": ["n", "verdict"]}},
+    "unclear": {"type": "array", "items": {"type": "object", "properties": {
+        "quote": {"type": "string"}, "why": {"type": "string"}}, "required": ["quote"]}}},
+    "required": ["points", "unclear"]}
+REPAIR_SYSTEM = (
+    "You get an ORIGINAL text, a REWRITE of it, and a numbered list of PROBLEMS in the rewrite. The rewrite's plain, "
+    "uneven, informal style is wanted. Fix each problem and nothing else: put the missing or changed point back with its "
+    "original meaning, or make the unclear sentence clear. Change as few words as you can, in the sentence where the "
+    "problem is or where the point belongs. Leave every other sentence exactly as it is, word for word. Do not polish, "
+    "do not make the style more formal, do not add transitions, em dashes or summaries.\n"
+    "Reply in exactly this form and nothing else:\n<text>\nthe repaired rewrite\n</text>"
+)
+REPAIR_PASSES = 2
+_MEANING_NUM = re.compile(r"\d[\d,.]*\d|\d")
+# A list label ("2. Simplified …") is layout, and an ordinal ("17th-century" = "late 1600s") can be said other ways:
+# the code checks neither; the point check still sees what they carry.
+_LABEL = re.compile(r"(?:^|(?<=\n)|(?<=[.!?:;]\s))\d{1,2}[.)](?=\s)")
+_ORDINAL = re.compile(r"\d+(?:st|nd|rd|th)\b", re.I)
+_NUM_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
+
+
+def _norm(t: str) -> str:
+    """Lower case, straight quotes, words only: the form in which a quote is looked up in a text."""
+    t = t.lower().replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return " ".join(re.findall(r"[a-z0-9']+", t))
+
+
+def _found(quote: str, text: str) -> bool:
+    q = _norm(quote or "")
+    return bool(q) and q in _norm(text)
+
+
+def _numbers(text: str) -> list[str]:
+    text = _ORDINAL.sub(" ", _LABEL.sub(" ", text))
+    return [m.group(0).rstrip(".,").replace(",", "") for m in _MEANING_NUM.finditer(text)]
+
+
+def _number_kept(n: str, text: str, nums: set[str]) -> bool:
+    if n in nums:
+        return True
+    return n.isdigit() and int(n) < len(_NUM_WORDS) and re.search(rf"\b{_NUM_WORDS[int(n)]}\b", text, re.I) is not None
+
+
+def _judge(messages: list[dict], schema: dict, num_predict: int):
+    """One judge call at temperature 0; a call that fails is tried once more (the answer is the same, so a retry is safe)."""
+    for k in (0, 1):
+        try:
+            return chat(messages, model=JUDGE_MODEL, json_schema=schema, options={"temperature": 0, "num_predict": num_predict}, timeout=90)
+        except Exception:
+            if k:
+                raise
+
+
+def meaning_points(original: str) -> list[dict]:
+    """The checklist of the original: [{point, quote}], each quote really in the original. Temperature 0."""
+    cap = max(6, min(40, words(original) // 25))
+    r = _judge([{"role": "system", "content": POINTS_SYSTEM.format(cap=cap)}, {"role": "user", "content": f"TEXT:\n{original}"}],
+               POINTS_SCHEMA, 200 + 60 * cap)
+    pts = [p for p in (r.data or {}).get("points", []) if isinstance(p, dict) and isinstance(p.get("point"), str)]
+    return [{"point": p["point"].strip(), "quote": (p.get("quote") or "").strip()} for p in pts
+            if p["point"].strip() and _found(p.get("quote") or "", original)][:cap]
+
+
+def _context(quote: str, original: str) -> str:
+    """The whole sentences of the original that the quote touches (a quote is short; the meaning sits in its sentences)."""
+    q = _norm(quote).split()
+    heads = {" ".join(q[i:i + 4]) for i in range(0, max(1, len(q) - 3))}
+    hit = [x.strip() for x in split_sentences(original) if any(h and h in _norm(x) for h in heads)]
+    return " ".join(hit) if hit else quote
+
+
+def check_meaning(original: str, text: str, points: list[dict]) -> dict:
+    """Each point kept / changed / missing, with evidence; unclear sentences; numbers by code.
+    A flag counts only with its evidence: a "changed" or "unclear" quote must be in the rewrite."""
+    issues: list[dict] = []
+    nums_src, nums_out = _numbers(original), set(_numbers(text))
+    for n in dict.fromkeys(nums_src):
+        if not _number_kept(n, text, nums_out):
+            issues.append({"kind": "number", "line": f"The number {n} is missing."})
+    kept = len(points)
+    if points:
+        listing = "\n".join(f"{k + 1}. {p['point']}\n   ORIGINAL WORDS: {_context(p['quote'], original)}" for k, p in enumerate(points))
+        r = _judge([{"role": "system", "content": CHECK_SYSTEM}, {"role": "user", "content": f"POINTS:\n{listing}\n\nREWRITE:\n{text}"}],
+                   CHECK_SCHEMA, 300 + 70 * len(points))
+        data = r.data or {}
+        for v in data.get("points", []):
+            k = v.get("n") if isinstance(v, dict) else None
+            if not isinstance(k, int) or not 1 <= k <= len(points) or v.get("verdict") == "kept":
+                continue
+            if v.get("verdict") == "changed" and not (_found(v.get("quote") or "", text) and _found(v.get("original") or "", original)):
+                continue  # a change needs both sides quoted for real: the original words and the rewrite words
+            if v.get("verdict") == "missing" and _found(points[k - 1]["quote"], text):
+                continue  # the original words are still there
+            kept -= 1
+            issues.append({"kind": v["verdict"], "n": k, "point": points[k - 1]["point"], "quote": v.get("quote") or "",
+                           "source": _context(points[k - 1]["quote"], original),
+                           "line": f"{'Changed' if v['verdict'] == 'changed' else 'Missing'}: {points[k - 1]['point']}"})
+        for u in data.get("unclear", []):
+            if isinstance(u, dict) and _found(u.get("quote") or "", text):
+                issues.append({"kind": "unclear", "quote": u["quote"], "line": f"Unclear: \u201c{u['quote'].strip()[:120]}\u201d"})
+    return {"total": len(points), "kept": kept, "issues": issues}
+
+
+def repair_meaning(original: str, text: str, issues: list[dict]) -> str:
+    probs = []
+    for k, i in enumerate(issues, 1):
+        if i["kind"] == "number":
+            probs.append(f"{k}. {i['line']} Put it back where the original has it.")
+        elif i["kind"] == "unclear":
+            probs.append(f"{k}. This sentence is unclear: \"{i['quote']}\"")
+        else:
+            probs.append(f"{k}. This point is {i['kind']}. The original says: \"{i.get('source') or i['point']}\""
+                         + (f' The rewrite now says: "{i["quote"]}"' if i.get("quote") else "")
+                         + " Make the rewrite say what the original says, in the rewrite's own plain words.")
+    r = chat([{"role": "system", "content": REPAIR_SYSTEM},
+              {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{text}\n\nPROBLEMS:\n" + "\n".join(probs)}],
+             model=EDITOR_MODEL, options={"temperature": 0, "num_predict": 300 + int(words(text) * 2.5)}, timeout=120)
+    m = _TAG("text").search(r.content or "")
+    out = clean(m.group(1)) if m else ""
+    return out if out and 0.8 * words(text) <= words(out) <= 1.3 * words(text) else text
+
+
+def review_meaning(original: str, text: str, points: list[dict] | None = None) -> dict:
+    """The review step: check; when the check finds problems, repair only those and check again; keep the better text."""
+    pts = points if points else meaning_points(original)
+    first = check_meaning(original, text, pts)
+    out, final = text, first
+    for _ in range(REPAIR_PASSES):  # each pass must leave fewer problems, or it is thrown away and the repair stops
+        if not final["issues"]:
+            break
+        repaired = repair_meaning(original, out, final["issues"])
+        if repaired == out:
+            break
+        again = check_meaning(original, repaired, pts)
+        if len(again["issues"]) >= len(final["issues"]):
+            break
+        out, final = repaired, again
+    left = {i["line"] for i in final["issues"]}
+    fixed = [i["line"] for i in first["issues"] if i["line"] not in left]
+    return {"text": out, "changed": out != text, "points": pts, "total": final["total"], "kept": final["kept"],
+            "fixed": fixed, "lost": [i["line"] for i in final["issues"]], "found": len(first["issues"])}
+
+
 def full_scan(text: str) -> dict:
     from litmus_engine.detect import detect
     d = detect(text, {"stats": False, "paragraphs": False})["document"]
@@ -536,7 +715,7 @@ def _by_parts(text: str, fn, timeout: float | None = None, size: int = PART_WORD
     return out, todo, res, parts
 
 
-def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
+def run_step(original: str, text: str, step: str, round_no: int = 1, points: list[dict] | None = None) -> dict:
     t0 = time.time()
     base = {"step": step, "round": round_no}
     if step == "styles":
@@ -562,8 +741,9 @@ def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
         return {**base, "text": new if changed else text, "changed": changed, "swaps": swaps,
                 "ai_probability": round(quick_score(new if changed else text)["p"], 4), "seconds": round(time.time() - t0, 2)}
     if step == "review":
-        e = claude_edit(original, text)
-        return {**base, "text": e["text"], "changed": e["text"] != text, "lost": e["lost"], "seconds": round(time.time() - t0, 2)}
+        e = review_meaning(original, text, points)
+        return {**base, "text": e["text"], "changed": e["changed"], "lost": e["lost"], "fixed": e["fixed"],
+                "points_total": e["total"], "points_kept": e["kept"], "points": e["points"], "seconds": round(time.time() - t0, 2)}
     if step == "scan":
         return {**base, "text": text, **full_scan(text), "seconds": round(time.time() - t0, 2)}
     raise ValueError(f"unknown step {step}")

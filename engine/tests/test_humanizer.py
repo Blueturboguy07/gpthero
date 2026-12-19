@@ -84,3 +84,69 @@ def test_prescreen_keeps_the_least_ai_rewrite_of_each_sentence(monkeypatch):
     monkeypatch.setattr(hz_core.backend, "score_logits", lambda texts: [float(len(t)) for t in texts])
     cands = [(0, "a long rewrite "), (0, "short "), (2, "xx "), (2, "x ")]
     assert sorted(hz_core.prescreen(["s0 ", "s1 ", "s2 "], cands)) == [(0, "short "), (2, "x ")]
+
+
+# ---------------------------------------------------------------- the meaning check (founder, 2026-12-19)
+class _J:
+    def __init__(self, data=None, content=""):
+        self.data, self.content, self.model = data, content, "anthropic/claude-sonnet-4-6"
+
+
+POINTS = [{"point": "The council approved the budget on Tuesday", "quote": "approved the new budget on Tuesday"},
+          {"point": "The plan adds 12 buses", "quote": "adds 12 buses"},
+          {"point": "Critics said it costs too much", "quote": "Critics said the plan costs too much"}]
+
+
+def test_points_need_a_real_quote_of_the_original(monkeypatch):
+    pts = POINTS + [{"point": "Made up", "quote": "words that are not in the text"}]
+    monkeypatch.setattr(hz_core, "chat", lambda *a, **k: _J({"points": pts}))
+    assert hz_core.meaning_points(TEXT) == POINTS
+
+
+def test_a_flag_counts_only_with_its_evidence(monkeypatch):
+    rewrite = TEXT.replace("approved", "voted down")
+    verdicts = {"points": [
+        {"n": 1, "verdict": "changed", "quote": "voted down the new budget", "original": "approved the new budget", "why": "reversed"},  # evidence in the rewrite: counts
+        {"n": 2, "verdict": "changed", "quote": "adds twelve trams", "why": "?"},  # quote not in the rewrite: dropped
+        {"n": 3, "verdict": "missing", "why": "?"}],  # the original words are still there: dropped
+        "unclear": [{"quote": "Nobody expects a surprise.", "why": "odd"}, {"quote": "Invented sentence here.", "why": "?"}]}
+    monkeypatch.setattr(hz_core, "chat", lambda *a, **k: _J(verdicts))
+    c = hz_core.check_meaning(TEXT, rewrite, POINTS)
+    assert c["total"] == 3 and c["kept"] == 2
+    assert [i["kind"] for i in c["issues"]] == ["changed", "unclear"]
+
+
+def test_numbers_are_checked_by_code_and_layout_is_not(monkeypatch):
+    monkeypatch.setattr(hz_core, "chat", lambda *a, **k: _J({"points": [], "unclear": []}))
+    c = hz_core.check_meaning(TEXT, TEXT.replace("12 buses", "some buses").replace("3 bridges", "three bridges"), POINTS)
+    assert [i["line"] for i in c["issues"]] == ["The number 12 is missing."]
+    listed = "Plan:\n1. Buses for the late-17th-century line.\n2. Bridges."
+    assert hz_core.check_meaning(listed, "Plan: buses for the late 1600s line, and bridges.", [])["issues"] == []
+
+
+def test_review_repairs_only_when_the_check_finds_a_problem(monkeypatch):
+    calls = []
+    def fake(messages, **k):
+        calls.append(messages[0]["content"][:20])
+        return _J({"points": [], "unclear": []})
+    monkeypatch.setattr(hz_core, "chat", fake)
+    r = hz_core.review_meaning(TEXT, TEXT, POINTS)
+    assert r["text"] == TEXT and not r["changed"] and r["lost"] == [] and len(calls) == 1  # one check, no repair
+
+
+def test_review_keeps_the_repair_only_when_it_leaves_fewer_problems(monkeypatch):
+    broken = TEXT.replace("12 buses", "some buses")
+    def fake(messages, **k):
+        if messages[0]["content"].startswith("You get an ORIGINAL"):
+            return _J(content="<text>\n" + TEXT + "\n</text>")
+        return _J({"points": [], "unclear": []})
+    monkeypatch.setattr(hz_core, "chat", fake)
+    r = hz_core.review_meaning(TEXT, broken, POINTS)
+    assert r["text"] == TEXT and r["fixed"] == ["The number 12 is missing."] and r["lost"] == []
+    def worse(messages, **k):
+        if messages[0]["content"].startswith("You get an ORIGINAL"):
+            return _J(content="<text>\n" + broken.replace("3 bridges", "bridges") + "\n</text>")
+        return _J({"points": [], "unclear": []})
+    monkeypatch.setattr(hz_core, "chat", worse)
+    r = hz_core.review_meaning(TEXT, broken, POINTS)
+    assert r["text"] == broken and r["fixed"] == [] and r["lost"] == ["The number 12 is missing."]
