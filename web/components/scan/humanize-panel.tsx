@@ -9,7 +9,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { pct } from "@/lib/scan/analysis";
 import { startScan } from "@/lib/scan/store";
 import {
-  MAX_ROUNDS,
+  roundsOf,
   QUIET_CODES,
   bestIndex,
   clearRun,
@@ -175,7 +175,7 @@ export function HumanizePanel({ run }: { run: HumanizerRun }) {
         <Wand2 className="size-4 shrink-0 text-ink" strokeWidth={1.75} aria-hidden />
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{statusWord}</span>
         <span className="shrink-0 text-[13px] font-medium text-ink" data-testid="humanize-round">
-          Round {run.round} of {MAX_ROUNDS}
+          Round {run.round} of {roundsOf(run)}
         </span>
       </div>
 
@@ -210,12 +210,12 @@ export function HumanizePanel({ run }: { run: HumanizerRun }) {
   );
 }
 
-/** Five segments, one per round: done rounds show the AI chance of their check, the current one pulses. */
+/** One segment per round (5, or 2 in polish mode): done rounds show the AI chance of their check, the current one pulses. */
 function RoundTrack({ run }: { run: HumanizerRun }) {
   const ended = run.status === "done" || run.status === "stopped";
   return (
-    <div className="grid grid-cols-5 gap-1.5" aria-hidden>
-      {Array.from({ length: MAX_ROUNDS }, (_, i) => {
+    <div className="grid gap-1.5" style={{ gridTemplateColumns: `repeat(${roundsOf(run)}, minmax(0, 1fr))` }} aria-hidden>
+      {Array.from({ length: roundsOf(run) }, (_, i) => {
         const r = i + 1;
         const scan = run.log.find((l) => l.round === r && l.step === "scan");
         const current = r === run.round && !scan;
@@ -344,7 +344,7 @@ function EndResult({ run }: { run: HumanizerRun }) {
     title = `Human after ${plural(run.round, "round")}`;
     body = `AI chance ${pct(last?.ai_probability ?? 0)}%.` + (run.cursor === run.versions.length - 1 ? " The newest version is selected." : "");
   } else if (run.outcome === "max_rounds") {
-    title = `Still ${last?.class === "mixed" ? "mixed" : "AI"} after ${plural(MAX_ROUNDS, "round")}: the best version is selected`;
+    title = `Still ${last?.class === "mixed" ? "mixed" : "AI"} after ${plural(roundsOf(run), "round")}: the best version is selected`;
     const best = run.versions[bestIndex(run.versions)];
     body = typeof best?.ai_probability === "number" ? `Best AI chance ${pct(best.ai_probability)}% (${best.label}).` : "";
   } else {

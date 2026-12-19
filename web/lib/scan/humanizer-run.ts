@@ -21,6 +21,12 @@ export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 export const MAX_ROUNDS = 5;
 const MAX_SWEEPS = 6;
 const SWEEP_TARGET = 0.2;
+/** Polish mode ("Humanize the remaining AI", on a text that already scans human): stricter targets, fewer rounds. */
+const POLISH_SWEEP_TARGET = 0.05;
+const POLISH_DONE_P = 0.1;
+const POLISH_ROUNDS = 2;
+/** Rounds a run can take (the panel's "Round 1 of N" and round chips). */
+export const roundsOf = (run: { polish?: boolean }) => (run.polish ? POLISH_ROUNDS : MAX_ROUNDS);
 
 export interface StepRequest {
   original: string;
@@ -100,6 +106,8 @@ export interface HumanizerRun {
   error: { code: string; message: string } | null;
   /** why the run ended */
   outcome: "human" | "max_rounds" | "stopped" | null;
+  /** polish mode: the text already scans human; the run keeps going until its AI chance is under POLISH_DONE_P */
+  polish?: boolean;
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
@@ -158,6 +166,7 @@ export function startRun(opts: {
   scanId?: string;
   originalScan?: { ai_probability: number; class: DocClass };
   stepFn?: StepFn;
+  polish?: boolean;
 }) {
   controller?.abort();
   controller = null;
@@ -179,6 +188,7 @@ export function startRun(opts: {
     lastScan: null,
     error: null,
     outcome: null,
+    polish: opts.polish ?? false,
   };
   emit();
   void loop(state.id);
@@ -251,7 +261,8 @@ function apply(ans: StepAnswer) {
       patch.sweep = 1;
       break;
     case "sweep": {
-      const again = changed && (ans.ai_probability ?? 1) >= SWEEP_TARGET && s.sweep < MAX_SWEEPS;
+      const target = s.polish ? POLISH_SWEEP_TARGET : SWEEP_TARGET;
+      const again = changed && (ans.ai_probability ?? 1) >= target && s.sweep < MAX_SWEEPS;
       if (again) patch.sweep = s.sweep + 1;
       else patch.step = "review";
       break;
@@ -266,12 +277,12 @@ function apply(ans: StepAnswer) {
       const last = versions.length - 1;
       versions[last] = { ...versions[last], ai_probability: p, class: cls };
       patch.lastScan = { round: s.round, class: cls, ai_probability: p, confidence: ans.confidence };
-      if (cls === "human") {
+      if (cls === "human" && (!s.polish || p < POLISH_DONE_P)) {
         patch.status = "done";
         patch.outcome = "human";
         patch.pausing = false;
         patch.cursor = last;
-      } else if (s.round >= MAX_ROUNDS) {
+      } else if (s.round >= roundsOf(s)) {
         patch.status = "done";
         patch.outcome = "max_rounds";
         patch.pausing = false;
