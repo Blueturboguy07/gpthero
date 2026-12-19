@@ -127,6 +127,9 @@ export function AiTab({
 
         {d.class === "ai" || d.class === "mixed" ? (
           <HumanizeButton text={ctx.text} scanId={ctx.scanId} originalScan={{ ai_probability: d.ai_probability, class: d.class }} />
+        ) : d.ai_probability >= 0.05 || aiCount > 0 ? (
+          // Human overall, but some AI chance or AI sentences are left: offer a polish run on them.
+          <HumanizeButton text={ctx.text} scanId={ctx.scanId} originalScan={{ ai_probability: d.ai_probability, class: d.class }} polish />
         ) : null}
 
         {d.class === "mixed" ? (

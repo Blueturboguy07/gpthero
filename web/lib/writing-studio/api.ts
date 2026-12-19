@@ -72,9 +72,11 @@ export function studioError(e: unknown): string {
       case "llm_unavailable":
         return isHostedClient()
           ? "The language model service did not answer. Try again in a minute."
-          : "The local language model (Ollama) is not running. Start Ollama and try again.";
+          : e.message || "The language model does not answer. Start Ollama, or set an API key with setup.";
       case "llm_model_missing":
-        return "The local model is not installed. Run: ollama pull qwen2.5:7b";
+      case "llm_no_key":
+      case "llm_bad_key":
+        return e.message;
       case "llm_timeout":
         return isHostedClient()
           ? "The language model took too long to answer. Try a shorter text."

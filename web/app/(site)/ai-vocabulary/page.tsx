@@ -47,7 +47,7 @@ const FAQ = [
   },
   {
     q: "Where do the alternatives come from?",
-    a: "From a language model that runs on the GPTHero server (Ollama). It reads the sentence around the match and suggests replacements in five styles. Your text does not leave the computer.",
+    a: "From the language model set in the GPTHero engine (a local Ollama model, or an API provider). It reads the sentence around the match and suggests replacements in five styles. With Ollama, your text does not leave the computer.",
   },
   {
     q: "Why do some entries say \"Not in our data\"?",

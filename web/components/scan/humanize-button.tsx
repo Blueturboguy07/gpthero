@@ -11,14 +11,16 @@ export interface HumanizeTarget {
   text: string;
   scanId?: string;
   originalScan?: { ai_probability: number; class: DocClass };
+  /** the text already scans human: rewrite the parts that still read as AI ("Humanize the remaining AI") */
+  polish?: boolean;
 }
 
 /**
  * Start the live humanizer run of a scanned text. The button below the AI rating and the dock over the document
  * both call it, so both control the same run (one run at a time, lib/scan/humanizer-run.ts).
  */
-export function startHumanize({ text, scanId, originalScan }: HumanizeTarget) {
-  startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
+export function startHumanize({ text, scanId, originalScan, polish }: HumanizeTarget) {
+  startRun({ original: text, scanId, originalScan, polish, stepFn: mockEnabled() ? mockStep : engineStep });
 }
 
 /**
@@ -58,7 +60,7 @@ export function HumanizeButton(props: HumanizeTarget) {
         )}
       >
         <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
-        Humanize this text
+        {props.polish ? "Humanize the remaining AI" : "Humanize this text"}
       </button>
     </div>
   );

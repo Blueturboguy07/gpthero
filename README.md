@@ -3,12 +3,12 @@
 GPTHero is an open-source AI detector and writing workspace that runs on your own computer.
 It tells you if a text is human, AI or a mix, and it shows the sentences behind the result.
 It also checks a text for copied passages and for invented sources, and it gives writing feedback
-from a local language model.
+from a language model: a local one (Ollama) or an API you choose (Command Code, OpenRouter, OpenAI, Gemini, Anthropic).
 
 - Detector: the open Vanguard model with calibrated thresholds.
 - Benchmark: AUROC 0.958 on 11,315 texts (5,442 human, 5,873 AI from 20 models).
 - High-confidence AI verdicts on human texts: 0.9%.
-- Local version: no account, no upload to a cloud service, no API key.
+- Local version: no account and no upload to a cloud service (with Ollama, also no API key).
 - Hosted version: the same app on a server, with Sign in with publik. See "Hosted version" below.
 
 ## What works
@@ -37,16 +37,48 @@ Each line below was run with real input on 2026-12-13.
 |---|---|
 | `web/` | Next.js web app (site pages, scanner, result view, writing studio, dashboard) |
 | `engine/` | FastAPI engine with the detector (`docs/ENGINE.md`) and feature routers in `engine/features/` |
-| `engine/llm_provider.py` | the only interface to the local LLM (Ollama, `qwen2.5:7b`) |
+| `engine/llm_provider.py` | the only interface to the language model (Ollama or an API provider, see below) |
 | `scripts/` | `dev.sh` (start everything), `shot.sh` (headless screenshots) |
 | `docs/` | build guide (`docs/BUILD.md`), engine API (`docs/ENGINE.md`) |
 | `data/` | local data written at run time (scans, messages); not in git |
 
-## Run it
+## Run it on Windows (easiest)
+
+1. Download or clone this repository.
+2. Double-click **`setup.bat`**. It installs anything that is missing (uv, Python 3.12, Node.js, pnpm),
+   sets up the engine and the web app, and asks which AI provider to use for the writing features
+   and for your key. If the key is already a Windows environment variable (for example
+   `COMMAND_CODE_API_KEY`), it uses that one and copies nothing.
+3. Double-click **`start.bat`**. GPTHero opens in your browser at http://127.0.0.1:3100.
+   Press Enter in that window (or run `stop.bat`) to stop it.
+
+The AI detector always runs on your computer (the CPU is enough; the first scan downloads the model,
+about 1.6 GB, into `engine\models`). Only the writing features use a language model.
+
+## Language model providers
+
+The writing features (grammar model pass, expert feedback, humanizer, vocabulary, chat, claim checks)
+call one language model through `engine/llm_provider.py`. Pick the provider with `LITMUS_LLM_BACKEND`
+in `engine/.env` (setup.bat writes it):
+
+| `LITMUS_LLM_BACKEND` | Key variable | Default model |
+|---|---|---|
+| `commandcode` | `COMMANDCODE_API_KEY` (or `COMMAND_CODE_API_KEY`, `CMD_API_KEY`) | `deepseek/deepseek-v4.1-flash-fast` |
+| `openrouter` | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash` |
+| `openai` | `OPENAI_API_KEY` | `gpt-5.4-mini` |
+| `gemini` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | `gemini-3.8-flash` |
+| `anthropic` | `ANTHROPIC_API_KEY` | `claude-haiku-5-5` |
+| `ollama` | none (local) | `qwen2.5:7b` |
+
+`LITMUS_LLM_MODEL` changes the model. Without `LITMUS_LLM_BACKEND`, the engine uses the first provider
+that has a key, and Ollama when none has. With an API provider, the text of a request is sent to that
+provider; with Ollama nothing leaves the computer.
+
+## Run it on macOS or Linux
 
 Requirements: Node.js 22+, pnpm, Python 3.12 with the packages in `engine/requirements.txt` and
-`engine/features/*/requirements.txt`, and [Ollama](https://ollama.com) with `qwen2.5:7b` for the writing
-features (grammar model pass, expert feedback, claim checks).
+`engine/features/*/requirements.txt`, and for the writing features either an API key (see "Language model providers")
+or [Ollama](https://ollama.com) with `qwen2.5:7b`.
 
 ```bash
 cd web && pnpm install && cd ..

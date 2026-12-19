@@ -33,6 +33,11 @@ def _pick_device(torch):
             return "mps"
     except Exception:
         pass
+    try:
+        if torch.cuda.is_available():
+            return "cuda"
+    except Exception:
+        pass
     return "cpu"
 
 
