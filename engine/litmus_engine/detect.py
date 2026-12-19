@@ -8,13 +8,15 @@ Pipeline:
    its paragraph and the document logit. A small logistic model (data/sentence_model.json) maps them to P(AI).
 4. Document classes: calibrated P(AI) from data/calibration.json, P(mixed) from a logistic model on sentence
    statistics, class probabilities = (P(human)(1-m), m, P(AI)(1-m)).
+5. Combiner (combiner.py): the document logit + 9 writing-style counts go through boosted trees, and that score
+   gives the document P(AI) and confidence. Sentence scores stay with Vanguard. LITMUS_COMBINER=0 turns it off.
 """
 import os
 import time
 from functools import lru_cache
 
 from . import calibration as cal
-from . import config, segment, stats
+from . import combiner, config, segment, stats
 
 
 class DetectError(Exception):
@@ -170,7 +172,8 @@ def model_version():
         fitted = cal.doc_cal().get("fitted") or "unknown"
     except Exception:
         fitted = "unknown"
-    return f"{name}+cal-{fitted}"
+    comb = combiner.version()
+    return f"{name}+cal-{fitted}" + (f"+{comb}" if comb else "")
 
 
 def _label(p, hi=0.5):
@@ -194,6 +197,9 @@ def detect(text, options=None, backend=None):
 
     d_logit, n_windows = doc_logit(seg_text, sents, ntok, scorer)
     p_doc = cal.calibrate_doc(d_logit)
+    c_score = combiner.score(text, d_logit)  # None when the combiner is off
+    if c_score is not None:
+        p_doc = combiner.calibrate(c_score)
 
     want_sent = options.get("sentences", True)
     want_para = options.get("paragraphs", True)
@@ -224,7 +230,8 @@ def detect(text, options=None, backend=None):
 
     probs = {"human": (1 - p_doc) * (1 - m), "mixed": m, "ai": p_doc * (1 - m)}
     cls = max(probs, key=probs.get)
-    conf = cal.doc_confidence(d_logit, cls) if cls != "mixed" else (
+    doc_conf = combiner.confidence(c_score, cls) if c_score is not None else cal.doc_confidence(d_logit, cls)
+    conf = doc_conf if cls != "mixed" else (
         "high" if m >= 0.8 else "moderate" if m >= 0.6 else "uncertain")
     # a class that wins with a small share of the probability cannot have high confidence
     order = ["uncertain", "moderate", "high"]
@@ -236,6 +243,8 @@ def detect(text, options=None, backend=None):
         "raw_score": round(cal.sigmoid(d_logit), 6),
         "raw_logit": round(d_logit, 4),
         "ai_probability": round(p_doc, 4),
+        "combined_score": round(c_score, 4) if c_score is not None else None,
+        "detector": "vanguard+style" if c_score is not None else "vanguard",
         "class": cls,
         "class_probabilities": {k: round(v, 4) for k, v in probs.items()},
         "confidence": conf,
