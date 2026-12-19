@@ -103,7 +103,17 @@ export interface HumanizerRun {
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
-export const engineStep: StepFn = (req, signal) => engineFetch<StepAnswer>("humanizer/step", { json: req, signal });
+export const engineStep: StepFn = async (req, signal) => {
+  // A dropped connection (network_error) gets one more try after 3 s: every step is safe to run twice.
+  try {
+    return await engineFetch<StepAnswer>("humanizer/step", { json: req, signal });
+  } catch (e) {
+    if ((e as { code?: string }).code !== "network_error" || signal.aborted) throw e;
+    await new Promise((r) => setTimeout(r, 3000));
+    if (signal.aborted) throw e;
+    return engineFetch<StepAnswer>("humanizer/step", { json: req, signal });
+  }
+};
 
 /** Errors that the publik layer already reports with its own notice (sign-in frame, "Get a plan"). */
 export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable"];

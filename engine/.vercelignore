@@ -12,3 +12,6 @@
 **/*.pyc
 **/.DS_Store
 .env*
+/Dockerfile
+/.gcloudignore
+/serve_cloudrun.py

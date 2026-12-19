@@ -67,6 +67,8 @@ async function proxy(req: NextRequest, ctx: Ctx) {
   return forward(req, path);
 }
 
+const RETRY_DELAYS_MS = [2000, 4000];
+
 /** Send the request to the engine and stream its answer back. `publikKey`: the hosted version's x-publik-key. */
 async function forward(req: NextRequest, path: string[], publikKey?: string): Promise<Response> {
   const target = `${ENGINE}/v1/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
@@ -81,18 +83,26 @@ async function forward(req: NextRequest, path: string[], publikKey?: string): Pr
   if (publikKey) headers.set("x-publik-key", publikKey);
 
   const hasBody = !["GET", "HEAD"].includes(req.method);
+  // Read the body once, so the request can be sent again (bodies here are small: JSON or one upload).
+  const body = hasBody ? await req.arrayBuffer() : undefined;
   let upstream: Response;
   try {
-    upstream = await fetch(target, {
-      method: req.method,
-      headers,
-      body: hasBody ? req.body : undefined,
-      // Needed by Node fetch to stream a request body.
-      ...(hasBody ? { duplex: "half" } : {}),
-      redirect: "manual",
-      cache: "no-store",
-      signal: req.signal,
-    } as RequestInit);
+    // The engine runs one request per server (Google Cloud Run, concurrency 1). In a burst, Cloud Run can answer
+    // "no available instance" while new servers start (~10 s): try again after 2 s, then 4 s.
+    for (let attempt = 0; ; attempt++) {
+      upstream = await fetch(target, {
+        method: req.method,
+        headers,
+        body,
+        redirect: "manual",
+        cache: "no-store",
+        signal: req.signal,
+      });
+      if (attempt >= RETRY_DELAYS_MS.length || ![429, 500, 503].includes(upstream.status)) break;
+      const raw = await upstream.clone().text().catch(() => "");
+      if (!/available instance/i.test(raw)) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
+    }
   } catch (e) {
     const err = e as Error & { cause?: { code?: string } };
     if (err.name === "AbortError") return new Response(null, { status: 499 });
@@ -133,7 +143,7 @@ const MIN_CHARS = 250;
 const MIN_WORDS = 40;
 const MAX_CHARS = 60_000;
 const MAX_HOSTED_BATCH = 5;
-const DETECT_TIMEOUT_MS = 60_000;
+const DETECT_TIMEOUT_MS = 120_000;
 
 const json = (status: number, body: unknown) => Response.json(body, { status, headers: { "cache-control": "no-store" } });
 const engineError = (status: number, code: string, message: string, details?: Record<string, unknown>) =>
