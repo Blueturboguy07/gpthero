@@ -65,24 +65,81 @@ def words(t: str) -> int:
     return len(t.split())
 
 
+def paragraphs(t: str) -> list[str]:
+    return [p for p in re.split(r"\n\s*\n", t.strip()) if p.strip()]
+
+
 def keeps_content(src: str, out: str) -> bool:
-    """Cheap guard: the rewrite has a similar length and still holds most of the numbers of the source."""
+    """Cheap guard: the rewrite has a similar length, the same paragraphs (a heading stays its own paragraph) and
+    still holds most of the numbers of the source."""
     a, b = words(src), words(out)
     if b < 0.6 * a or b > 1.5 * a:
         return False
+    if len(paragraphs(src)) != len(paragraphs(out)):
+        return False
     nums = set(_NUM.findall(src))
     return not nums or sum(1 for n in nums if n in out) >= 0.8 * len(nums)
+
+
+_QUOTES = str.maketrans({"‘": "'", "’": "'", "‚": "'", "‛": "'", "′": "'",
+                         "“": '"', "”": '"', "„": '"', "‟": '"', "″": '"'})
+
+
+def norm(text: str) -> str:
+    """The text the search scores: typographic quotes made straight. The detector reads a curly apostrophe very
+    differently (on 2026-12-20 a 1,773-word AI text went from P(AI) 0.99 to 0.30 with only ' -> ’), so without
+    this the search would win by changing quote marks instead of the writing."""
+    return text.translate(_QUOTES)
+
+
+def quick_scores(texts: list[str]) -> list[dict]:
+    """quick_score of many texts with ONE batched model call (on a GPU about 5x faster than one call per text)."""
+    texts = [norm(t) for t in texts]
+    logits = [float(x) for x in backend.score_logits(texts)] if texts else []
+    out = []
+    for t, logit in zip(texts, logits):
+        c = combiner.score(t, logit)
+        if c is None:
+            out.append({"score": logit, "p": calibrate_doc(logit), "logit": logit, "key": logit})
+        else:
+            out.append({"score": c, "p": combiner.calibrate(c), "logit": logit, "key": c + LOGIT_WEIGHT * logit})
+    return out
 
 
 def quick_score(text: str) -> dict:
     """One model pass (the first 1024 tokens) + the combiner. `p`: P(AI). `score`: higher = more likely AI.
     `key` is what the search compares: the combiner score plus a share of the raw Vanguard logit. The tree score is
     flat for a text that is strongly AI, so without the logit a single better sentence would show no gain."""
+    text = norm(text)
     logit = float(backend.score_logits([text])[0])
     c = combiner.score(text, logit)
     if c is None:
         return {"score": logit, "p": calibrate_doc(logit), "logit": logit, "key": logit}
     return {"score": c, "p": combiner.calibrate(c), "logit": logit, "key": c + LOGIT_WEIGHT * logit}
+
+
+def doc_score(text: str) -> float:
+    """P(AI) of the whole text the way the full scan computes it (all windows + the combiner), without the
+    sentence and paragraph scores. Quote marks are normalized like in quick_score."""
+    from litmus_engine import segment
+    from litmus_engine.calibration import calibrate_doc as _cal
+    from litmus_engine.detect import Scorer, doc_logit
+    t = norm(text).replace("\r", " ")
+    sents = segment.sentences(t, segment.paragraphs(t))
+    ntok = backend.count_tokens([x.text for x in sents])
+    logit, _ = doc_logit(t, sents, ntok, Scorer(backend.score_logits))
+    c = combiner.score(t, logit)
+    return float(combiner.calibrate(c) if c is not None else _cal(logit))
+
+
+def on_gpu() -> bool:
+    """The detector runs on a graphics card: scoring is about 10x cheaper, so the search can try much more.
+    LITMUS_HZ_GPU=1 or 0 forces the answer."""
+    force = os.environ.get("LITMUS_HZ_GPU", "").strip()
+    if force in ("0", "1"):
+        return force == "1"
+    backend.ensure_loaded()
+    return str(backend.status().get("device") or "").split(":")[0] in ("cuda", "mps")
 
 
 def better(a: dict, b: dict) -> bool:
@@ -239,16 +296,20 @@ _SENT = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z\"'(\[])")
 
 
 def split_sentences(text: str) -> list[str]:
-    """Sentences with their trailing space or line break kept, so "".join(parts) == text."""
-    out, last = [], 0
-    for m in _SENT.finditer(text):
-        out.append(text[last:m.end()]); last = m.end()
-    out.append(text[last:])
+    """Sentences with their trailing space or line break kept, so "".join(parts) == text. A line break always ends a
+    sentence: a heading has no period, and glued to the next sentence its rewrite lost the paragraph break."""
+    out = []
+    for line in re.split(r"(?<=\n)", text):
+        last = 0
+        for m in _SENT.finditer(line):
+            out.append(line[last:m.end()]); last = m.end()
+        out.append(line[last:])
     return [x for x in out if x]
 
 
-def alternatives(text: str, sents: list[str], n: int = ALTS) -> list[list[str]]:
+def alternatives(text: str, sents: list[str], n: int | None = None) -> list[list[str]]:
     """Rewrites for each sentence of `sents` in one LLM call. A sentence with no usable rewrite gets []."""
+    n = n or (GPU_ALTS if on_gpu() else ALTS)
     listing = "\n".join(f"{k + 1}. {s.strip()}" for k, s in enumerate(sents))
     r = chat([{"role": "system", "content": ALT_SYSTEM.format(n=n)},
               {"role": "user", "content": f"TEXT:\n{text[:2400]}\n\nSENTENCES:\n{listing}"}],
@@ -285,7 +346,7 @@ def score_many(texts: list[str]) -> list[dict]:
     # and dozens of model runs on 2 vCPU made one score take 2 minutes (2026-12-19).
     url = os.environ.get("LITMUS_SCORE_URL", "").strip() if os.environ.get("LITMUS_HZ_FANOUT") == "1" else ""
     if not url or len(texts) <= 1:
-        return [quick_score(t) for t in texts]
+        return quick_scores(texts)
     chunks = [texts[k:k + SCORE_CHUNK] for k in range(0, len(texts), SCORE_CHUNK)]
 
     def one(chunk):
@@ -299,6 +360,13 @@ def score_many(texts: list[str]) -> list[dict]:
 
 
 PRESCREEN_KEEP = int(os.environ.get("LITMUS_HZ_PRESCREEN", "1"))  # rewrites of one sentence that get a full check (0 = all)
+# With the detector on a GPU (on_gpu), every sentence of a part is rewritten in each sweep, with more rewrites per
+# sentence and more of them checked: on a 255-word AI part, 4 sweeps took the logit from 8.4 to 1.7 instead of 8.5.
+GPU_ALTS = int(os.environ.get("LITMUS_HZ_GPU_ALTS", "6"))
+GPU_PRESCREEN_KEEP = int(os.environ.get("LITMUS_HZ_GPU_PRESCREEN", "3"))
+# Sentences in one LLM call on the GPU path: small calls side by side are quicker AND give better rewrites
+# (255-word part, 2 sweeps: batch 8 -> logit 2.99 in 38 s, batch 2 -> 1.66 in 28 s).
+GPU_BATCH = int(os.environ.get("LITMUS_HZ_GPU_BATCH", "2"))
 
 
 def prescreen(sents: list[str], cands: list[tuple[int, str]]) -> list[tuple[int, str]]:
@@ -306,11 +374,12 @@ def prescreen(sents: list[str], cands: list[tuple[int, str]]) -> list[tuple[int,
     PRESCREEN_KEEP rewrites that read least like AI. Only those get the full-document check."""
     if PRESCREEN_KEEP <= 0 or not cands:
         return cands
-    logits = [float(x) for x in backend.score_logits([c.strip() for _, c in cands])]
+    keep = GPU_PRESCREEN_KEEP if on_gpu() else PRESCREEN_KEEP
+    logits = [float(x) for x in backend.score_logits([norm(c.strip()) for _, c in cands])]
     best: dict[int, list[tuple[float, str]]] = {}
     for (i, c), lg in zip(cands, logits):
         best.setdefault(i, []).append((lg, c))
-    return [(i, c) for i, xs in best.items() for _, c in sorted(xs, key=lambda x: x[0])[:PRESCREEN_KEEP]]
+    return [(i, c) for i, xs in best.items() for _, c in sorted(xs, key=lambda x: x[0])[:keep]]
 
 
 SWEEP_SENTENCES = int(os.environ.get("LITMUS_HZ_SWEEP_SENTENCES", "16"))  # sentences one sweep rewrites, whole text
@@ -323,7 +392,7 @@ def pick_sentences(sents: list[str], idx: list[int], cap: int) -> list[int]:
     The next sweep picks again, so the sentences left out now get their turn once the worst ones are fixed."""
     if cap <= 0 or len(idx) <= cap:
         return idx
-    logits = [float(x) for x in backend.score_logits([sents[i].strip() for i in idx])]
+    logits = [float(x) for x in backend.score_logits([norm(sents[i].strip()) for i in idx])]
     top = sorted(range(len(idx)), key=lambda k: -logits[k])[:cap]
     return sorted(idx[k] for k in top)
 
@@ -340,7 +409,8 @@ def sweep_once(text: str, cur: dict | None = None, deadline: float | None = None
     if deadline is not None and time.time() > deadline - 30:
         return nothing
     idx = pick_sentences(sents, [i for i, s in enumerate(sents) if words(s) >= 5], cap)
-    groups = [idx[k:k + BATCH] for k in range(0, len(idx), BATCH)]
+    size = GPU_BATCH if on_gpu() else BATCH
+    groups = [idx[k:k + size] for k in range(0, len(idx), size)]
     wait_s = None if deadline is None else deadline - time.time()
     t_pick = time.time()
     got = _parallel([lambda g=g: alternatives(text, [sents[i] for i in g]) for g in groups], timeout=wait_s)
@@ -359,10 +429,11 @@ def sweep_once(text: str, cur: dict | None = None, deadline: float | None = None
     cands = prescreen(sents, cands)
     t_pre = time.time()
     texts_c, scores = [swap({i: c}) for i, c in cands], []
-    for k in range(0, len(texts_c), 4):  # in batches, so a slow detector stops at the deadline with what it has
+    step = 24 if on_gpu() else 4
+    for k in range(0, len(texts_c), step):  # in batches, so a slow detector stops at the deadline with what it has
         if deadline is not None and time.time() > deadline:
             break
-        scores += score_many(texts_c[k:k + 4])
+        scores += score_many(texts_c[k:k + step])
     cands = cands[:len(scores)]
     print(f"hz sweep words={words(text)} sents={len(sents)} picked={len(idx)} llm_ok={sum(not isinstance(g, Exception) for g in got)}/{len(got)} "
           f"cands={len(cands)} cur={t_cur - t_start:.1f}s pick={t_pick - t_cur:.1f}s llm={t_llm - t_pick:.1f}s "
@@ -466,14 +537,63 @@ def claude_edit(original: str, current: str) -> dict:
     """The review step: Claude compares the rewrite with the original and makes small repairs for meaning and flow."""
     r = chat([{"role": "system", "content": EDITOR_SYSTEM},
               {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{current}"}],
-             model=EDITOR_MODEL, options={"temperature": 0.2, "num_predict": 300 + int(words(current) * 2.5)}, timeout=120)
+             model=EDITOR_MODEL, options={"temperature": 0.2, "num_predict": 300 + int(words(current) * 2.5)},
+             timeout=REVIEW_SECONDS)
     m, l = _TAG("text").search(r.content or ""), _TAG("lost").search(r.content or "")
     text = clean(m.group(1)) if m else ""
-    if not text or not (0.6 * words(current) <= words(text) <= 1.5 * words(current)):
+    # the editor repairs: it must not grow the text (pasted-in original paragraphs show that way), cut it, or
+    # change the paragraphs
+    if not text or not (0.8 * words(current) <= words(text) <= 1.15 * words(current)) \
+            or len(paragraphs(text)) != len(paragraphs(current)):
         return {"text": current, "ok": False, "lost": [], "model": r.model}
     lost = [x.strip("-• ").strip() for x in (l.group(1) if l else "").splitlines()]
     lost = [x for x in lost if x and x.lower().rstrip(".") != "none"]
     return {"text": text, "ok": True, "lost": lost, "model": r.model}
+
+
+REVIEW_PART_WORDS = int(os.environ.get("LITMUS_HZ_REVIEW_PART_WORDS", "400"))
+REVIEW_SECONDS = float(os.environ.get("LITMUS_HZ_REVIEW_SECONDS", "150"))
+
+
+def _align(original: str, current: str) -> list[tuple[str, str, str]] | None:
+    """Split `current` into review parts (body, separator) and give each EXACTLY the paragraphs of `original` it came
+    from. The steps keep the paragraphs (keeps_content), so paragraph k of the rewrite is paragraph k of the
+    original. None when the counts differ: the text is then reviewed in one piece. (Giving the editor extra original
+    paragraphs as context made it paste them in as "lost" facts, which doubled paragraphs.)"""
+    orig = paragraphs(original)
+    parts = split_parts(current, REVIEW_PART_WORDS)
+    if sum(len(paragraphs(b)) for b, _ in parts) != len(orig):
+        return None
+    out, k = [], 0
+    for body, sep in parts:
+        n = len(paragraphs(body))
+        out.append(("\n\n".join(orig[k:k + n]), body, sep))
+        k += n
+    return out
+
+
+def review_by_parts(original: str, text: str) -> dict:
+    """The review step on a long text: each part of about REVIEW_PART_WORDS words is repaired against its slice of
+    the original, all parts side by side. A part that fails or runs out of time stays as it is."""
+    jobs = _align(original, text)
+    if not jobs or len(jobs) <= 1:
+        try:
+            e = claude_edit(original, text)
+        except Exception as ex:  # the review only repairs; its failure must not stop the run
+            return {"text": text, "changed": False, "lost": [], "error": str(ex)[:200]}
+        return {"text": e["text"], "changed": e["text"] != text, "lost": e["lost"]}
+    res = _parallel([lambda o=o, b=b: claude_edit(o, b) for o, b, _ in jobs], timeout=REVIEW_SECONDS)
+    bodies, lost, failed = [], [], 0
+    for (o, b, _), r in zip(jobs, res):
+        if isinstance(r, Exception):
+            bodies.append(b); failed += 1
+        else:
+            bodies.append(r["text"]); lost += r["lost"]
+    new = "".join(b + sep for b, (_, _, sep) in zip(bodies, jobs))
+    out = {"text": new, "changed": new != text, "lost": lost, "parts": len(jobs)}
+    if failed:
+        out["failed_parts"] = failed
+    return out
 
 
 def full_scan(text: str) -> dict:
@@ -540,6 +660,10 @@ def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
     t0 = time.time()
     base = {"step": step, "round": round_no}
     if step == "styles":
+        if os.environ.get("LITMUS_HZ_STYLES", "0") != "1":
+            # Off by default: whole-part rewrites by the API models read MORE like AI to the detector than the
+            # original (2026-12-20: logit 8.4 -> 8 to 12 with five prompts), so this step only cost time.
+            return {**base, "text": text, "changed": False, "skipped": True, "seconds": round(time.time() - t0, 2)}
         out, todo, res, parts = _by_parts(text, lambda p, n: humanize_part(p, second_pass=False))
         for k, r in zip(todo, res):
             if not isinstance(r, Exception):
@@ -547,11 +671,13 @@ def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
         new = join_parts(parts, out)
         changed = new.strip() != text.strip()
         return {**base, "text": new if changed else text, "changed": changed,
-                "ai_probability": round(quick_score(new)["p"], 4), "seconds": round(time.time() - t0, 2)}
+                "ai_probability": round(doc_score(new), 4), "seconds": round(time.time() - t0, 2)}
     if step == "sweep":
         deadline = t0 + STEP_SECONDS
+        gpu = on_gpu()
         out, todo, res, parts = _by_parts(
-            text, lambda p, n: sweep_once(p, deadline=deadline - 40, cap=max(4, SWEEP_SENTENCES // max(1, n))),
+            text, lambda p, n: sweep_once(p, deadline=deadline - 40,
+                                          cap=10_000 if gpu else max(4, SWEEP_SENTENCES // max(1, n))),
             timeout=STEP_SECONDS, size=SWEEP_PART_WORDS)
         swaps = 0
         for k, r in zip(todo, res):
@@ -560,10 +686,9 @@ def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
         new = join_parts(parts, out)
         changed = swaps > 0
         return {**base, "text": new if changed else text, "changed": changed, "swaps": swaps,
-                "ai_probability": round(quick_score(new if changed else text)["p"], 4), "seconds": round(time.time() - t0, 2)}
+                "ai_probability": round(doc_score(new if changed else text), 4), "seconds": round(time.time() - t0, 2)}
     if step == "review":
-        e = claude_edit(original, text)
-        return {**base, "text": e["text"], "changed": e["text"] != text, "lost": e["lost"], "seconds": round(time.time() - t0, 2)}
+        return {**base, **review_by_parts(original, text), "seconds": round(time.time() - t0, 2)}
     if step == "scan":
         return {**base, "text": text, **full_scan(text), "seconds": round(time.time() - t0, 2)}
     raise ValueError(f"unknown step {step}")

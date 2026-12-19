@@ -5,6 +5,13 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "features" / "humanizer"))
 import hz_core  # noqa: E402
+import pytest  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def cpu_path(monkeypatch):
+    """These tests use a fake detector: pin the CPU settings of the search (on_gpu would look at the real model)."""
+    monkeypatch.setenv("LITMUS_HZ_GPU", "0")
 
 TEXT = ("The city council approved the new budget on Tuesday. It adds 12 buses to the fleet and repairs 3 bridges. "
         "Critics said the plan costs too much. \"We need the buses,\" the mayor said. Work starts in March 2025.\n\n"
@@ -34,6 +41,7 @@ def test_content_guard():
 def test_search_keeps_only_rewrites_that_lower_the_score(monkeypatch):
     """Fake detector: the score is the number of times the word 'council' appears. Fake LLM: one good and one bad rewrite."""
     monkeypatch.setattr(hz_core, "quick_score", lambda t: {"score": float(t.count("council")), "p": min(0.99, 0.3 * t.count("council")), "key": (float(t.count("council")), 0.0)})
+    monkeypatch.setattr(hz_core, "quick_scores", lambda ts: [hz_core.quick_score(t) for t in ts])
 
     def fake_alternatives(text, sents, n=3):
         return [[s.strip().replace("council", "board"), s.strip() + " The council council."] for s in sents]
@@ -84,3 +92,39 @@ def test_prescreen_keeps_the_least_ai_rewrite_of_each_sentence(monkeypatch):
     monkeypatch.setattr(hz_core.backend, "score_logits", lambda texts: [float(len(t)) for t in texts])
     cands = [(0, "a long rewrite "), (0, "short "), (2, "xx "), (2, "x ")]
     assert sorted(hz_core.prescreen(["s0 ", "s1 ", "s2 "], cands)) == [(0, "short "), (2, "x ")]
+
+
+def test_headings_are_their_own_sentence():
+    t = "Before the Box\n\nTo understand it, look. Cargo came in.\nA new line.  End."
+    parts = hz_core.split_sentences(t)
+    assert "".join(parts) == t
+    assert parts[0] == "Before the Box\n"
+
+
+def test_content_guard_keeps_paragraphs():
+    assert not hz_core.keeps_content(TEXT, TEXT.replace("\n\n", " "))
+
+
+def test_scores_ignore_curly_quotes():
+    assert hz_core.norm("it’s “ok”") == "it's \"ok\""
+
+
+def test_review_parts_get_exactly_their_original_paragraphs(monkeypatch):
+    monkeypatch.setattr(hz_core, "REVIEW_PART_WORDS", 40)
+    orig = "\n\n".join(f"Paragraph {k} " + "word " * 30 for k in range(5))
+    cur = orig.replace("word", "term")
+    jobs = hz_core._align(orig, cur)
+    assert jobs and len(jobs) == 5
+    for k, (o, b, _) in enumerate(jobs):
+        assert o.startswith(f"Paragraph {k} ") and o.count("Paragraph") == 1 and b.startswith(f"Paragraph {k} ")
+    assert hz_core._align(orig, cur.replace("\n\n", " ", 1)) is None
+
+
+def test_review_never_doubles_text(monkeypatch):
+    """The editor pasting extra paragraphs in (the bug of 2026-12-20) is refused: the part stays as it was."""
+    class R:
+        model = "m"
+        content = "<text>\nOne two three four.\n\nPasted original paragraph here.\n</text>\n<lost>\nnone\n</lost>"
+    monkeypatch.setattr(hz_core, "chat", lambda *a, **k: R())
+    out = hz_core.claude_edit("One two three four.", "One two three four.")
+    assert out["ok"] is False and out["text"] == "One two three four."
