@@ -28,7 +28,7 @@ const INCLUDED = [
   "File upload for TXT, MD, PDF and DOCX files.",
   "Dashboard with scan history and folders, saved in a file on the computer that runs GPTHero.",
   "Plagiarism check: searches the open web for copied passages.",
-  "Hallucination check: looks up references in public citation indexes.",
+  "Humanizer: rewrites a text that the AI detector flagged, then scans the new text again.",
   "Expert Feedback: rubric reviews from a language model on this computer.",
   "Grammar check in the browser, with an optional second pass on a local language model.",
   "AI vocabulary list and an editor that marks overused AI words.",

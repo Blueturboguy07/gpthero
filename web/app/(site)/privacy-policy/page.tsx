@@ -19,7 +19,7 @@ export default function Page() {
     <LegalPage
       title="Privacy policy"
       updated="December 14, 2026"
-      intro="GPTHero is software that you run yourself. This page explains what the software stores and where it sends data. The short answer: the AI scan stays on your computer. The plagiarism and hallucination checks send short search phrases to public services."
+      intro="GPTHero is software that you run yourself. This page explains what the software stores and where it sends data. The short answer: the AI scan stays on your computer. The plagiarism check sends short search phrases to public services."
       sections={[
         { id: "scope", title: "Who this covers", body: (<p>This policy describes the GPTHero software. It does not describe a hosted service, because the project does not run one. If someone else hosts GPTHero for you, that host sets its own rules.</p>) },
         {
@@ -35,7 +35,7 @@ export default function Page() {
               <ul className={ul}>
                 <li>Writing replays (the text and its edit history) and the custom reviewers that you save: engine/features/writing-studio/data/studio.sqlite.</li>
                 <li>The training store: engine/features/labels/data/labels.sqlite. For each AI scan on the public scanner it keeps the result, the model version, word and character counts and a fingerprint of the text (a SHA-256 hash and a MinHash), with your optional answer to &quot;who wrote this text?&quot; and your rating of the result. It keeps the text itself only if you say yes to training, and only for texts that you label. Your browser id is stored only as a hash. Turn it off or delete it in Settings &gt; Privacy.</li>
-                <li>Answers from public services for the plagiarism and hallucination checks, with the search phrases that asked for them: data/source-check/cache.sqlite. GPTHero reuses an answer for up to 7 days.</li>
+                <li>Answers from public services for the plagiarism check, with the search phrases that asked for them: data/source-check/cache.sqlite. GPTHero reuses an answer for up to 7 days.</li>
                 <li>AI Vision totals and top public posts, only when the AI Vision sampler is on: data/site-interactive/ai-vision.sqlite.</li>
                 <li>The engine log lists requests. It does not contain your text.</li>
               </ul>
@@ -53,7 +53,6 @@ export default function Page() {
               <p>These features send requests to outside services, and only when you use them:</p>
               <ul className={ul}>
                 <li>Plagiarism check: sends quoted phrases of 10 to 12 words from your text to a web search (Yahoo, with DuckDuckGo as a fallback), Wikipedia and arXiv. Then it downloads the pages that match.</li>
-                <li>Hallucination check: sends the details of each reference (title, authors, DOI) to Crossref, OpenAlex, DataCite, doi.org, arXiv and Open Library, and can open a link that a reference gives. The claim check and the suggested sources send search phrases from your text to OpenAlex, Crossref, arXiv and Wikipedia.</li>
                 <li>Live Detection: on first use, the browser downloads the speech model (about 40 MB) from Hugging Face and its runtime from the jsDelivr CDN. It sends no audio and no text.</li>
                 <li>AI Vision: when the sampler is on (it is off by default), the engine reads public posts from Bluesky and Hacker News. It sends none of your text.</li>
                 <li>Engine set-up: on its first start, the engine downloads the detector model from Hugging Face. After that, it loads the model from its own folder. This request carries no text.</li>
@@ -62,7 +61,7 @@ export default function Page() {
             </>
           ),
         },
-        { id: "children", title: "Children and schools", body: (<p>The AI scan keeps documents on the server that you run, so a school can keep student work inside its own network. The plagiarism and hallucination checks send short phrases outside (see section 4). The school is responsible for its own consent and records rules.</p>) },
+        { id: "children", title: "Children and schools", body: (<p>The AI scan keeps documents on the server that you run, so a school can keep student work inside its own network. The plagiarism check sends short phrases outside (see section 4). The school is responsible for its own consent and records rules.</p>) },
         { id: "rights", title: "Your choices", body: (<p>You can delete all dashboard scans with &quot;Delete all local data&quot; in the dashboard settings. You can clear the browser storage on the cookie policy page or in your browser settings. You can delete any file in section 2 at any time. Because the project holds no data about you, there is nothing to request from it.</p>) },
         { id: "changes", title: "Changes", body: (<p>We update this page when the software changes how it handles data. The date at the top shows the last change. Questions? Use the <a href="https://publikhq.com/report?app=gpthero" className="text-ink underline">bug report form of publik</a>. That form is on publik&apos;s site, and publik&apos;s privacy policy applies to it.</p>) },
       ]}
@@ -104,7 +103,6 @@ function HostedPolicy() {
           body: (
             <ul className={ul}>
               <li>Plagiarism check: sends quoted phrases of 10 to 12 words from your text to a web search (Yahoo, with DuckDuckGo as a fallback), Wikipedia and arXiv. Then it downloads the pages that match.</li>
-              <li>Hallucination check: sends the details of each reference (title, authors, DOI) to Crossref, OpenAlex, DataCite, doi.org, arXiv and Open Library. The claim check and the suggested sources send search phrases from your text to OpenAlex, Crossref, arXiv and Wikipedia.</li>
               <li>Live Detection: on first use, the browser downloads the speech model (about 40 MB) from Hugging Face and its runtime from the jsDelivr CDN.</li>
             </ul>
           ),

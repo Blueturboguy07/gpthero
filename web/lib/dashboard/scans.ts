@@ -2,7 +2,7 @@
 // It asks /api/engine/health which feature routers exist and reports a clear
 // "not available" state only when a router is not loaded. Shapes: the build notes.
 import { detect, engineFetch, errorMessage, loadedFeatures } from "@/lib/scan/engine";
-import { runSourceCheck, type PlagiarismResponse } from "@/lib/scan/source-check";
+import type { PlagiarismResponse } from "@/lib/scan/source-check";
 import { EngineError } from "@/lib/scan/types";
 import { runReview } from "@/lib/writing-studio/api";
 import type { FeatureKey, FeedbackResult, StoredResult } from "./types";
@@ -10,20 +10,18 @@ import type { FeatureKey, FeedbackResult, StoredResult } from "./types";
 export const FEATURE_ROUTER: Record<FeatureKey, string | null> = {
   ai: null, // core engine
   plagiarism: "source-check",
-  hallucination: "source-check",
   feedback: "writing-studio",
 };
 
 export type Availability = Record<FeatureKey, boolean>;
 
-/** Which of the four scans can run right now. Expert feedback also needs its route (see runFeedback). */
+/** Which of the three scans can run right now. Expert feedback also needs its route (see runFeedback). */
 export async function availability(force = false): Promise<Availability> {
   const loaded = await loadedFeatures(force);
   const has = (k: string | null) => k === null || loaded.has(k);
   return {
     ai: true,
     plagiarism: has(FEATURE_ROUTER.plagiarism),
-    hallucination: has(FEATURE_ROUTER.hallucination),
     feedback: has(FEATURE_ROUTER.feedback),
   };
 }
@@ -90,16 +88,7 @@ export async function runScan(
     try {
       if (f === "ai") out.ai = await detect(text, signal);
       else if (f === "plagiarism") out.plagiarism = await runPlagiarism(text, signal);
-      else if (f === "hallucination") {
-        const r = await runSourceCheck(text, signal);
-        if (!r.available) {
-          out.unavailable!.push(f);
-          step(f, "unavailable");
-          continue;
-        }
-        out.hallucination = r;
-        if (r.errors.length) out.errors!.hallucination = r.errors.join(" ");
-      } else if (f === "feedback") out.feedback = await runFeedback(text, reviewerId, signal);
+      else if (f === "feedback") out.feedback = await runFeedback(text, reviewerId, signal);
       step(f, "done");
     } catch (e) {
       if ((e as Error).name === "AbortError") throw e;

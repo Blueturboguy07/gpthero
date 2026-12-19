@@ -7,7 +7,7 @@
 import { useSyncExternalStore } from "react";
 import { detect, engineFetch, errorMessage } from "@/lib/scan/engine";
 import type { DetectResult } from "@/lib/scan/types";
-import type { CitationsResult, ClaimsResult, PlagiarismResult, SourcesResult } from "./types";
+import type { PlagiarismResult } from "./types";
 
 export interface JobState<T> {
   status: "idle" | "running" | "done" | "error";
@@ -115,9 +115,6 @@ export function useJob<T>(key: string | null): JobState<T> {
 const BASE = "source-check";
 
 export const plagiarismKey = (text: string) => `plag:${hashText(text)}`;
-export const citationsKey = (text: string) => `cit:${hashText(text)}`;
-export const claimsKey = (text: string) => `clm:${hashText(text)}`;
-export const sourcesKey = (claim: string) => `src:${hashText(claim.trim())}`;
 
 export function startPlagiarism(text: string, force = false) {
   return runJob<PlagiarismResult>(
@@ -125,74 +122,6 @@ export function startPlagiarism(text: string, force = false) {
     () => engineFetch<PlagiarismResult>(`${BASE}/plagiarism`, { method: "POST", json: { text } }),
     force,
   );
-}
-
-export function startCitations(text: string, force = false) {
-  return runJob<CitationsResult>(
-    citationsKey(text),
-    () => engineFetch<CitationsResult>(`${BASE}/citations`, { method: "POST", json: { text } }),
-    force,
-  );
-}
-
-export function startClaims(text: string, force = false) {
-  return runJob<ClaimsResult>(
-    claimsKey(text),
-    () => engineFetch<ClaimsResult>(`${BASE}/claims`, { method: "POST", json: { text } }),
-    force,
-  );
-}
-
-/** Hallucination check = bibliography scan + claim check, in parallel. */
-export function startHallucination(text: string, force = false) {
-  return Promise.all([startCitations(text, force), startClaims(text, force)]);
-}
-
-// The source finder asks the local language model once per claim. Two claims at a time keep the
-// model queue short, so the first results show early.
-const SOURCE_SLOTS = 2;
-let sourceActive = 0;
-const sourceWaiting: (() => void)[] = [];
-
-function inSourceSlot<T>(fn: () => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const go = () => {
-      sourceActive++;
-      fn()
-        .then(resolve, reject)
-        .finally(() => {
-          sourceActive--;
-          sourceWaiting.shift()?.();
-        });
-    };
-    if (sourceActive < SOURCE_SLOTS) go();
-    else sourceWaiting.push(go);
-  });
-}
-
-/** `context` = the sentences before the claim; the engine uses it for claims such as "These changes ...". */
-export function startSources(claim: string, force = false, context = "") {
-  return runJob<SourcesResult>(
-    sourcesKey(claim),
-    () =>
-      inSourceSlot(() =>
-        engineFetch<SourcesResult>(`${BASE}/sources`, { method: "POST", json: context ? { claim, context } : { claim } }),
-      ),
-    force,
-  );
-}
-
-/** The last one or two sentences before `start` (at most 400 characters). */
-export function contextBefore(text: string, start: number): string {
-  const before = text.slice(Math.max(0, start - 600), start).trim();
-  const sentences = before.split(/(?<=[.!?])\s+/).filter((x) => x.trim());
-  let out = "";
-  for (let i = sentences.length - 1; i >= 0 && i >= sentences.length - 2; i--) {
-    const next = sentences[i] + (out ? " " + out : "");
-    if (next.length > 400) break;
-    out = next;
-  }
-  return out;
 }
 
 /** AI detection of the same text, for the "Advanced" tab of the source-check result pages. */
@@ -208,59 +137,6 @@ export function seedJob<T>(key: string, data: T) {
 }
 
 /* ------------------------------------------------------------------ */
-/* "Get relevant sources": claims handed from the plagiarism result     */
-/* ------------------------------------------------------------------ */
-
-export interface RequestedClaim {
-  start: number;
-  end: number;
-  text: string;
-  claim: string;
-  reason?: string;
-  /** sentences before the claim (see contextBefore) */
-  context?: string;
-}
-
-const requests = new Map<string, RequestedClaim[]>();
-const EMPTY: RequestedClaim[] = [];
-
-export function requestSources(text: string, claims: RequestedClaim[]) {
-  requests.set(hashText(text), claims);
-  try {
-    sessionStorage.setItem(`${PREFIX}req:${hashText(text)}`, JSON.stringify(claims));
-  } catch {
-    /* ignore */
-  }
-  emit();
-  for (const c of claims) void startSources(c.claim, false, c.context);
-}
-
-function getRequests(text: string): RequestedClaim[] {
-  const k = hashText(text);
-  let r = requests.get(k);
-  if (!r && typeof window !== "undefined") {
-    try {
-      const raw = sessionStorage.getItem(`${PREFIX}req:${k}`);
-      if (raw) {
-        r = JSON.parse(raw) as RequestedClaim[];
-        requests.set(k, r);
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-  return r || EMPTY;
-}
-
-export function useRequestedClaims(text: string): RequestedClaim[] {
-  return useSyncExternalStore(
-    subscribe,
-    () => getRequests(text),
-    () => EMPTY,
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Document hand-off between a landing page and its result page         */
 /* ------------------------------------------------------------------ */
 
@@ -272,7 +148,7 @@ export interface ScDoc {
 
 const docs = new Map<string, ScDoc | null>();
 
-export function saveDoc(kind: "plagiarism" | "hallucination", text: string) {
+export function saveDoc(kind: "plagiarism", text: string) {
   const title = text.trim().split(/\s+/).slice(0, 6).join(" ") || "Untitled document";
   const doc: ScDoc = { text, title: title.length > 48 ? title.slice(0, 48) + "..." : title, at: Date.now() };
   try {
@@ -285,7 +161,7 @@ export function saveDoc(kind: "plagiarism" | "hallucination", text: string) {
   return doc;
 }
 
-export function loadDoc(kind: "plagiarism" | "hallucination"): ScDoc | null {
+export function loadDoc(kind: "plagiarism"): ScDoc | null {
   try {
     const raw = sessionStorage.getItem(`${PREFIX}doc:${kind}`);
     return raw ? (JSON.parse(raw) as ScDoc) : null;
@@ -294,13 +170,13 @@ export function loadDoc(kind: "plagiarism" | "hallucination"): ScDoc | null {
   }
 }
 
-function getDoc(kind: "plagiarism" | "hallucination"): ScDoc | null {
+function getDoc(kind: "plagiarism"): ScDoc | null {
   if (!docs.has(kind)) docs.set(kind, loadDoc(kind));
   return docs.get(kind) ?? null;
 }
 
 /** The document of a result page: undefined during server rendering, null when there is none. */
-export function useDoc(kind: "plagiarism" | "hallucination"): ScDoc | null | undefined {
+export function useDoc(kind: "plagiarism"): ScDoc | null | undefined {
   return useSyncExternalStore(
     subscribe,
     () => getDoc(kind),

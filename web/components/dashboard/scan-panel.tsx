@@ -1,7 +1,7 @@
 "use client";
 
 import { Check, Loader2 } from "lucide-react";
-import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon, SourceSpiralIcon } from "@/components/scan/icons";
+import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "@/components/scan/icons";
 import { cn } from "@/lib/cn";
 import { fmtNum } from "@/lib/dashboard/format";
 import type { RunProgress } from "@/lib/dashboard/scans";
@@ -12,7 +12,6 @@ import { HostedText } from "@/components/publik/publik-provider";
 const CARDS: { key: FeatureKey; sub: React.ReactNode; icon: React.ReactNode; title?: string }[] = [
   { key: "ai", sub: "In-depth AI analysis", icon: <DetectorRingIcon className="size-8" /> },
   { key: "plagiarism", sub: "Check for copied content", icon: <PlagiarismDocIcon className="size-8" /> },
-  { key: "hallucination", sub: "Check claims and cite sources", icon: <SourceSpiralIcon className="size-8" /> },
   // The dashboard runs one reviewer (DEFAULT_REVIEWER in lib/dashboard/scans.ts): the card names it.
   { key: "feedback", title: "Expert Feedback (college essay)", sub: <HostedText local="Scores from a local AI reviewer" hosted="Scores from an AI reviewer" />, icon: <FeedbackPenIcon className="size-8" /> },
 ];

@@ -26,7 +26,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
     "GPTHero reads .txt, .md, .pdf and .docx files up to 15 MB. A scanned PDF without a text layer has no text to read, and GPTHero does not run OCR."] },
   { id: "privacy", q: "Where does my text go?", a: [
     (isHosted() ? "To GPTHero's detector on its own server, through the publik API. Scans that you save in the dashboard are kept on that server for a while. A scan on the public scanner stays in your browser tab." : "To the GPTHero engine on your own computer or server. The AI scan sends nothing to an outside service. Scans that you save in the dashboard are stored in a file on the computer that runs GPTHero (data/dashboard/db.json). A scan on the public scanner stays in your browser tab."),
-    "A few features send requests outside: the plagiarism check sends short phrases from your text to a web search, Wikipedia and arXiv; the hallucination check sends reference details and claims to citation indexes such as Crossref and OpenAlex; Live Detection downloads its speech model from Hugging Face once. " + (isHosted() ? "Features that use a language model send the text to the language model providers that publik uses." : "Features that use a language model call a local Ollama server.") + " The privacy policy lists every request."] },
+    "A few features send requests outside: the plagiarism check sends short phrases from your text to a web search, Wikipedia and arXiv; Live Detection downloads its speech model from Hugging Face once. " + (isHosted() ? "Features that use a language model send the text to the language model providers that publik uses." : "Features that use a language model call a local Ollama server.") + " The privacy policy lists every request."] },
   { id: "cost", q: "Does GPTHero cost money?", a: [
     (isHosted() ? "The open-source app that you run yourself is free. This hosted version bills each scan by the compute seconds that it uses, through publik. Your publik plan or balance pays for it. The pricing page has the details." : "No. The code is open source and there is no account. GPTHero is free. Nothing counts your words against a limit.")] },
   { id: "api", q: "Is there an API?", a: [
@@ -46,7 +46,7 @@ export const FAQ_SECTIONS: FaqSection[] = [
   { id: "chrome", q: "Is there a browser extension?", a: [
     "Not yet. The extension is planned. The Chrome extension page shows what it will do. Until then, paste text into the scanner or upload a file."] },
   { id: "plagiarism", q: "Does GPTHero check plagiarism and sources?", a: [
-    "Yes. The plagiarism checker searches the open web for matching passages. The source checker looks for citations that do not exist. Both run from your machine, but they send short search phrases and reference details to public search and library services."] },
+    "Yes. The plagiarism checker searches the open web for matching passages. It runs from your machine, but it sends short search phrases to public search and library services."] },
   { id: "open", q: "Can I read or change the code?", a: [
     "Yes. The web app and the engine are in the repository. The benchmark scripts are not public yet. The detector weights come from the Vanguard project (MIT license)."] },
   { id: "contact", q: "How do I report a bug or ask a question?", a: [

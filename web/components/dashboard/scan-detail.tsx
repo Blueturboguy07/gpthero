@@ -77,7 +77,7 @@ export function ScanDetail({ id }: { id: string }) {
   const notes: string[] = [];
   for (const f of r.unavailable ?? []) notes.push(`${FEATURE_LABELS[f]} did not run: its engine package was not loaded at scan time. Open its tab to run it now.`);
   for (const [f, m] of Object.entries(r.errors ?? {})) notes.push(`${FEATURE_LABELS[f as keyof typeof FEATURE_LABELS]} failed: ${m}`);
-  const initialTab = r.ai ? "ai" : r.hallucination?.available ? "hallucination" : r.plagiarism ? "plagiarism" : r.feedback ? "feedback" : "ai";
+  const initialTab = r.ai ? "ai" : r.plagiarism ? "plagiarism" : r.feedback ? "feedback" : "ai";
 
   const rescan = async (text: string, withAi = false) => {
     setBusy(true);
@@ -144,9 +144,8 @@ export function ScanDetail({ id }: { id: string }) {
         className="min-h-0 flex-1"
         text={scan.text}
         result={r.ai ?? null}
-        status={busy ? "running" : r.ai || r.hallucination || r.plagiarism || r.feedback ? "done" : "error"}
+        status={busy ? "running" : r.ai || r.plagiarism || r.feedback ? "done" : "error"}
         error={r.ai ? null : { code: "no_ai_scan", message: "This scan did not include the Advanced AI Scan." }}
-        sourceCheck={r.hallucination}
         tabs={tabs}
         initialTab={initialTab}
         onRescan={(t, o) => void rescan(t, o?.withAi)}

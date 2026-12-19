@@ -7,7 +7,7 @@ export { AiTab, sentenceMarks, vocabMarks } from "./ai-tab";
 export { HighlightedText } from "./highlighted-text";
 export { VerdictBlock, ProbabilityChips } from "./verdict";
 export { ImpactBar, IntensityDots } from "./impact";
-export { PlagiarismTab, HallucinationTab, FeedbackTab, HANDOFF_KEY, handoffText } from "./source-tabs";
+export { PlagiarismTab, FeedbackTab, HANDOFF_KEY, handoffText } from "./source-tabs";
 export { PrivacyModal } from "./privacy-modal";
 export { ExportMenu, reportText } from "./export";
 export { DetectorRingIcon, SourceSpiralIcon, PlagiarismDocIcon, FeedbackPenIcon } from "./icons";

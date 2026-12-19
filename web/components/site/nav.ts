@@ -30,7 +30,7 @@ export const FOOTER_COLUMNS: FooterColumn[] = [
     title: "Products",
     links: [
       { label: "AI Detector", href: "/" },
-      { label: "Hallucination Detector", href: "/hallucination-detector" },
+      { label: "Humanizer", href: "/humanizer" },
       { label: "Plagiarism Checker", href: "/plagiarism-checker" },
       { label: "Writing Replay", href: "/authorship" },
       { label: "Expert Feedback", href: "/expert-feedback" },

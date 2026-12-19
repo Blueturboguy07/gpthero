@@ -31,6 +31,7 @@ import {
 import { ExportMenu } from "./export";
 import { ImpactBar, IntensityDots } from "./impact";
 import { ProbabilityChips, VerdictBlock } from "./verdict";
+import { HumanizeButton } from "./humanize-button";
 import type { AiSegment, Mark, ResultTabContext } from "./types";
 import { mergeByKey } from "./extensions";
 import { RadioChips, type RadioChipsHandle } from "./radio-chips";
@@ -123,6 +124,8 @@ export function AiTab({
         <ResultRating ctx={ctx} result={result} />
 
         <VerdictBlock result={result} />
+
+        {d.class === "ai" ? <HumanizeButton text={ctx.text} scanId={ctx.scanId} /> : null}
 
         {d.class === "mixed" ? (
           <p className="-mb-2 text-[14px] leading-5 text-ink">

@@ -1,14 +1,13 @@
 // Shared types of the dashboard package (client and server).
 import type { DetectResult } from "@/lib/scan/types";
-import type { PlagiarismResponse, SourceCheckResult } from "@/lib/scan/source-check";
+import type { PlagiarismResponse } from "@/lib/scan/source-check";
 import type { ReviewResult } from "@/lib/writing-studio/types";
 
-export type FeatureKey = "ai" | "plagiarism" | "hallucination" | "feedback";
+export type FeatureKey = "ai" | "plagiarism" | "feedback";
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   ai: "Advanced AI Scan",
   plagiarism: "Plagiarism Check",
-  hallucination: "AI Hallucinations",
   feedback: "Expert Feedback",
 };
 
@@ -24,7 +23,6 @@ export interface FeedbackResult {
 export interface StoredResult {
   ai?: DetectResult;
   plagiarism?: PlagiarismResponse;
-  hallucination?: SourceCheckResult;
   feedback?: FeedbackResult;
   /** features that were selected but whose engine is missing */
   unavailable?: FeatureKey[];

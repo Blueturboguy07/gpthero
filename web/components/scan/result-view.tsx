@@ -10,15 +10,14 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { wordCount } from "@/lib/scan/analysis";
-import type { SourceCheckResult } from "@/lib/scan/source-check";
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
 import { AiTab, sentenceMarks } from "./ai-tab";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
 import { HighlightedText } from "./highlighted-text";
-import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon, SourceSpiralIcon } from "./icons";
-import { FeedbackTab, HallucinationTab, PlagiarismTab, handoffText } from "./source-tabs";
+import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "./icons";
+import { FeedbackTab, PlagiarismTab, handoffText } from "./source-tabs";
 import { PACKAGE_AI_SEGMENTS, PACKAGE_TABS, mergeByKey } from "./extensions";
 import type { AiSegment, Mark, ResultTab, ResultTabContext } from "./types";
 
@@ -30,15 +29,13 @@ export interface ResultViewProps {
   /** "running" shows skeletons, "error" shows the error card. Default "done". */
   status?: "running" | "done" | "error";
   error?: { code: string; message: string } | null;
-  /** Hallucination result from the scanner card (opens the Hallucination tab). */
-  sourceCheck?: SourceCheckResult;
-  /** Extra tabs. A tab with a built-in key ("ai", "feedback", "plagiarism", "hallucination") replaces it. */
+  /** Extra tabs. A tab with a built-in key ("ai", "feedback", "plagiarism") replaces it. */
   tabs?: ResultTab[];
   /** Extra or replacement segments of the AI tab ("sentences", "patterns", "vocab"). */
   aiSegments?: AiSegment[];
   /** Extra content at the end of the AI tab. */
   aiExtra?: ReactNode;
-  /** Tab to open first. Default: "ai" (or "hallucination" when only sourceCheck is given). */
+  /** Tab to open first. Default: "ai". */
   initialTab?: string;
   /**
    * Re-scan with the edited text. Without it the Re-scan button is hidden.
@@ -77,10 +74,6 @@ const LEGENDS: Record<string, { color: string; label: string; underline?: boolea
   ],
   vocab: [{ color: "#D6E0FB", label: "AI-typical word" }],
   plagiarism: [{ color: "#E06E5C", label: "Matched an online source", underline: true }],
-  hallucination: [
-    { color: "#E6ECFD", label: "Checked claim" },
-    { color: "#FEE8AD", label: "Needs a citation" },
-  ],
 };
 
 /**
@@ -93,7 +86,6 @@ export function ResultView({
   result,
   status = "done",
   error,
-  sourceCheck,
   tabs = NO_TABS,
   aiSegments,
   aiExtra,
@@ -110,7 +102,7 @@ export function ResultView({
   onAnswerUndone,
 }: ResultViewProps) {
   const { toast } = useToast();
-  const [tab, setTab] = useState<string>(initialTab || (!result && sourceCheck ? "hallucination" : "ai"));
+  const [tab, setTab] = useState<string>(initialTab || "ai");
   const [current, setCurrent] = useState(text);
   /** The edits since the scan, in order. They move the highlights with the text. */
   const [steps, setSteps] = useState<EditStep[]>([]);
@@ -177,13 +169,12 @@ export function ResultView({
       setTab,
       activeMarkId,
       setActiveMarkId,
-      sourceCheck,
       scanId,
       labelSurface,
       sourceAnswer,
       onAnswerUndone,
     }),
-    [text, current, result, focusRange, activeMarkId, sourceCheck, scanId, labelSurface, sourceAnswer, onAnswerUndone],
+    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone],
   );
 
   const segments = useMemo(() => [...PACKAGE_AI_SEGMENTS, ...(aiSegments ?? [])], [aiSegments]);
@@ -202,15 +193,8 @@ export function ResultView({
       },
       { key: "feedback", label: "Feedback", icon: <FeedbackPenIcon />, render: (c) => <FeedbackTab ctx={c} /> },
       { key: "plagiarism", label: "Plagiarism", icon: <PlagiarismDocIcon />, render: (c) => <PlagiarismTab ctx={c} /> },
-      {
-        key: "hallucination",
-        label: "Hallucination",
-        icon: <SourceSpiralIcon />,
-        dot: !!sourceCheck?.available && tab !== "hallucination",
-        render: (c) => <HallucinationTab ctx={c} />,
-      },
     ],
-    [segments, aiExtra, onRescan, sourceCheck, tab],
+    [segments, aiExtra, onRescan],
   );
   // Built-in tabs <- package slots (components/<key>/scan-extensions.tsx) <- `tabs` prop.
   const allTabs = useMemo(() => mergeByKey(builtIn, [...PACKAGE_TABS, ...tabs]), [builtIn, tabs]);

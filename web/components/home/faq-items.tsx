@@ -53,7 +53,7 @@ export const HOME_FAQ: FaqItem[] = [
   },
   {
     q: "Where does my text go?",
-    a: (isHosted() ? "From your browser to GPTHero's detector on its own server, through the publik API. Scans that you save in the dashboard are kept on that server for a while. Features with a language model send the text to the language model providers that publik uses. The plagiarism and hallucination checks send short search phrases and reference details to public services, and only when you start them. The privacy policy lists every request." : "From your browser to the GPTHero engine on your own computer or server. The AI scan sends nothing to an outside service. Scans that you save in the dashboard are stored in a file on that computer. The plagiarism and hallucination checks send short search phrases and reference details to public services, and only when you start them. The privacy policy lists every request."),
+    a: (isHosted() ? "From your browser to GPTHero's detector on its own server, through the publik API. Scans that you save in the dashboard are kept on that server for a while. Features with a language model send the text to the language model providers that publik uses. The plagiarism check sends short search phrases to public services, and only when you start them. The privacy policy lists every request." : "From your browser to the GPTHero engine on your own computer or server. The AI scan sends nothing to an outside service. Scans that you save in the dashboard are stored in a file on that computer. The plagiarism check sends short search phrases to public services, and only when you start them. The privacy policy lists every request."),
   },
   {
     q: "What are the limits of AI detection?",

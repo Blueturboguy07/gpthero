@@ -10,8 +10,6 @@ import { Spinner } from "@/components/ui/spinner";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { examples as fetchExamples, errorMessage, extract } from "@/lib/scan/engine";
-import { HALLUCINATION_EXAMPLES } from "@/lib/scan/hallucination-examples";
-import { sourceCheckAvailable } from "@/lib/scan/source-check";
 import { startScan, type ScanKind } from "@/lib/scan/store";
 import type { ExampleText } from "@/lib/scan/types";
 import { wordCount } from "@/lib/scan/analysis";
@@ -53,7 +51,7 @@ function chipsFromExamples(list: ExampleText[]): ChipDef[] {
 
 /**
  * Landing scanner card (ui-spec.md section e). Two modes: AI Detector and
- * Hallucination Detector. A scan stays in this tab: the button shows a loading
+ * Humanizer. Both modes run the same detection. A scan stays in this tab: the button shows a loading
  * state, then the result opens at /scan.
  */
 export function ScannerCard({
@@ -75,7 +73,6 @@ export function ScannerCard({
   const [aiChips, setAiChips] = useState<ChipDef[]>([]);
   const [chipsError, setChipsError] = useState(false);
   const [privacy, setPrivacy] = useState(false);
-  const [sourceReady, setSourceReady] = useState<boolean | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const areaRef = useRef<HTMLTextAreaElement>(null);
@@ -109,10 +106,7 @@ export function ScannerCard({
 
   const chars = text.length;
   const overLimit = chars > MAX_CHARS;
-  const chips: ChipDef[] =
-    mode === "ai"
-      ? aiChips
-      : HALLUCINATION_EXAMPLES.map((e) => ({ key: e.key, label: e.label, short: e.label, tone: e.tone, text: e.text }));
+  const chips: ChipDef[] = aiChips;
 
   const loadExample = (c: ChipDef) => {
     setText(c.text);
@@ -175,7 +169,7 @@ export function ScannerCard({
       setError(`Please enter at least ${MIN_CHARS} characters to scan.`);
       return;
     }
-    if (mode === "ai" && wordCount(trimmed) < MIN_WORDS) {
+    if (wordCount(trimmed) < MIN_WORDS) {
       setError(`Please enter at least ${MIN_WORDS} words to scan.`);
       return;
     }
@@ -185,14 +179,6 @@ export function ScannerCard({
     }
     // Hosted version: a person who has not signed in sees the publik sign-in over the page first; the scan goes on after it.
     if (publik.hosted && !(await publik.requireSignIn())) return;
-    if (mode === "hallucination") {
-      const ok = await sourceCheckAvailable();
-      setSourceReady(ok);
-      if (!ok) {
-        setError("The source check did not answer.");
-        return;
-      }
-    }
     setError(null);
     setBusy(true);
     let moved = false;
@@ -220,8 +206,6 @@ export function ScannerCard({
     }
     router.push(resultHref);
   };
-
-  const scanLabel = mode === "ai" ? "Scan" : "Detect";
 
   return (
     <div ref={rootRef} className={cn("flex w-full flex-col", className)}>
@@ -254,7 +238,7 @@ export function ScannerCard({
           }}
           items={[
             { key: "ai", label: "AI Detector", icon: <DetectorRingIcon /> },
-            { key: "hallucination", label: "Hallucination Detector", icon: <SourceSpiralIcon /> },
+            { key: "humanizer", label: "Humanizer", icon: <SourceSpiralIcon /> },
           ]}
         />
 
@@ -341,9 +325,9 @@ export function ScannerCard({
             {chips.length === 0 && !chipsError ? (
               <span className="h-7 w-48 rounded-lg bg-gray-50 animate-pulse-soft" aria-hidden />
             ) : null}
-            {chipsError && mode === "ai" ? <span className="text-body-sm text-muted">Examples need the engine.</span> : null}
+            {chipsError ? <span className="text-body-sm text-muted">Examples need the engine.</span> : null}
             {chips.map((c, i) => {
-              const compactHidden = mode === "ai" && !isCompactChip(chips, i);
+              const compactHidden = !isCompactChip(chips, i);
               return (
                 <Chip
                   key={c.key}
@@ -355,7 +339,7 @@ export function ScannerCard({
                   data-example={c.key}
                 >
                   <span className="max-sm:hidden">{c.label}</span>
-                  <span className="sm:hidden">{mode === "ai" ? c.short : c.label}</span>
+                  <span className="sm:hidden">{c.short}</span>
                 </Chip>
               );
             })}
@@ -377,12 +361,6 @@ export function ScannerCard({
                 onSkip={focusScan}
               />
             )
-          ) : null}
-
-          {mode === "hallucination" && sourceReady === false ? (
-            <p className="mx-6 mb-3 rounded-lg bg-blue-50 px-3 py-2 text-body-sm text-ink sm:mx-8">
-              GPTHero could not reach the source check. Make sure the engine runs, then click Detect again.
-            </p>
           ) : null}
 
           <div className="flex flex-col gap-3 border-t border-line px-6 py-4 sm:min-h-[77px] sm:flex-row sm:items-center sm:gap-3 sm:px-8">
@@ -415,7 +393,7 @@ export function ScannerCard({
                   Upload PDF
                 </Button>
                 <Button data-testid="scan-button" variant="dark" size="lg" onClick={scan} loading={busy} arrow={!busy} className="min-w-[103px] px-5 text-[15px]">
-                  {busy ? "Scanning" : scanLabel}
+                  {busy ? "Scanning" : "Scan"}
                 </Button>
               </div>
             </div>

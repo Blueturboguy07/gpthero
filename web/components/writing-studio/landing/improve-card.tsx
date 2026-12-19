@@ -102,13 +102,13 @@ export function ImproveCard({
             {toolLabel}
           </span>
           <Link
-            href="/hallucination-detector"
+            href="/humanizer"
             role="tab"
             aria-selected={false}
             className="inline-flex h-10 items-center gap-2 rounded-lg border border-blue-200 bg-white px-3 text-[14px] text-blue-600 transition-colors hover:bg-blue-50 focus-ring max-sm:hidden"
           >
             <SourceSpiralIcon />
-            Hallucination Detector
+            Humanizer
           </Link>
         </div>
 

@@ -7,7 +7,7 @@ import { RingGauge } from "@/components/ui/ring-gauge";
 import { Spinner } from "@/components/ui/spinner";
 import type { Mark, ResultTabContext } from "@/components/scan/types";
 import { plagiarismReport } from "@/lib/source-check/report";
-import { contextBefore, plagiarismKey, requestSources, startPlagiarism, useJob } from "@/lib/source-check/store";
+import { plagiarismKey, startPlagiarism, useJob } from "@/lib/source-check/store";
 import type { MissingCitation, PlagiarismResult, PlagSource } from "@/lib/source-check/types";
 import { CopyCitation } from "./copy-citation";
 import { ErrorCard, MarkedExcerpt, NotInstalled, TabHeader, Working, hostOf, useScrollIntoView, useSourceCheckFeature } from "./parts";
@@ -146,21 +146,6 @@ function PlagiarismResultView({
   const webFailed = Number(d.meta.errors?.web_search ?? 0);
   const allFailed = webFailed > 0 && webFailed >= Number(d.meta.queries ?? 0);
 
-  const findSources = () => {
-    requestSources(
-      ctx.text,
-      d.missing_citations.map((m) => ({
-        start: m.start,
-        end: m.end,
-        text: m.text,
-        claim: m.claim || m.text,
-        reason: m.reason,
-        context: contextBefore(ctx.text, m.start),
-      })),
-    );
-    ctx.setTab("hallucination");
-  };
-
   return (
     <div className="flex flex-col gap-6 px-6 py-5" data-testid="plagiarism-result">
       <TabHeader title="Plagiarism" report={() => plagiarismReport(ctx.text, d)} fileName="gpthero-plagiarism-report.txt" />
@@ -185,7 +170,7 @@ function PlagiarismResultView({
         </p>
       ) : null}
 
-      {d.missing_citations.length ? <MissingList ctx={ctx} items={d.missing_citations} onFindSources={findSources} /> : null}
+      {d.missing_citations.length ? <MissingList ctx={ctx} items={d.missing_citations} /> : null}
 
       {d.sources.length ? (
         <div className="flex flex-col gap-3">
@@ -277,7 +262,7 @@ function SourceCard({ s, n, active, onShow }: { s: PlagSource; n: number; active
   );
 }
 
-function MissingList({ ctx, items, onFindSources }: { ctx: ResultTabContext; items: MissingCitation[]; onFindSources: () => void }) {
+function MissingList({ ctx, items }: { ctx: ResultTabContext; items: MissingCitation[] }) {
   const [open, setOpen] = useState<number | null>(null);
   const n = items.length;
   return (
@@ -286,14 +271,6 @@ function MissingList({ ctx, items, onFindSources }: { ctx: ResultTabContext; ite
         <AlertCircle className="size-6 shrink-0" strokeWidth={1.6} aria-hidden />
         {n === 1 ? "There is 1 claim missing a citation" : `There are ${n} claims missing citations`}
       </p>
-      <button
-        type="button"
-        data-testid="get-relevant-sources"
-        onClick={onFindSources}
-        className="ml-9 mt-3 inline-flex h-10 items-center rounded-full bg-blue-500 px-5 text-[14px] font-medium text-white hover:bg-blue-600 focus-ring"
-      >
-        Get relevant sources
-      </button>
       <div className="mt-4 border-t border-[#E3E5EC]">
         {items.map((m, i) => (
           <div key={`${m.start}-${i}`} className="border-b border-[#E3E5EC]">

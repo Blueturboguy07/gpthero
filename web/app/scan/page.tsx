@@ -38,8 +38,6 @@ export default function ScanPage() {
           result={scan.result ?? null}
           status={scan.status}
           error={scan.error}
-          sourceCheck={scan.sourceCheck}
-          initialTab={scan.kind === "hallucination" ? "hallucination" : undefined}
           // Re-scan keeps the kind of the scan; "Scan for AI" and "Try again" on the AI tab run an AI scan.
           // A re-scan asks no question and stores the parent scan id (an edit pair in the labels store).
           onRescan={(text, o) => void startScan({ text, kind: o?.withAi ? "ai" : scan.kind, title: scan.title, parentId: scan.id })}

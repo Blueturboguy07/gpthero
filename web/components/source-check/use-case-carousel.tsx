@@ -8,21 +8,21 @@ import { cn } from "@/lib/cn";
 // for each audience, not quotes from real people.
 const ITEMS = [
   {
-    who: "Writing teachers",
-    ctx: "Grading research essays",
-    text: "Open the reference list of each essay and see at once which entries exist, which ones were changed, and which ones no index knows. Talk with the student about the three that need it, not all thirty.",
+    who: "Students",
+    ctx: "Revising a draft",
+    text: "Scan your draft. If GPTHero finds AI writing, use the Humanizer to get a rewrite, then read it and change what does not sound like you. Follow the rules of your school about AI tools.",
     icon: GraduationCap,
   },
   {
-    who: "Graduate researchers",
-    ctx: "Writing a literature review",
-    text: "Check a draft that a writing assistant helped with before you send it to your advisor. GPTHero marks the citations that do not match a real paper and suggests published work for the claims that have no source.",
+    who: "Writers",
+    ctx: "Editing a first draft",
+    text: "Use the Humanizer on a rough draft that an AI tool helped with. GPTHero rewrites the text, scans it again and shows the new result. You decide which parts to keep.",
     icon: BookMarked,
   },
   {
-    who: "Editors and fact checkers",
-    ctx: "Reviewing submitted articles",
-    text: "Look up every DOI and title in a submitted piece, see each field that differs from the published record, and copy a correct citation in the house style.",
+    who: "Editors",
+    ctx: "Reviewing submitted copy",
+    text: "Scan a piece before you edit it. If the scan finds AI writing, compare the Humanizer rewrite with the original and check that the meaning stays the same.",
     icon: Newspaper,
   },
 ];
@@ -34,9 +34,9 @@ export function UseCaseCarousel() {
   const go = (d: number) => setCenter((c) => (c + d + n) % n);
 
   return (
-    <section className="bg-white/60" aria-roledescription="carousel" aria-label="Who uses the hallucination detector">
+    <section className="bg-white/60" aria-roledescription="carousel" aria-label="Who uses the humanizer">
       <div className="container-page py-16 md:py-[90px]">
-        <h2 className="text-center text-[24px] font-medium leading-7 text-ink md:text-[26px]">Made for careful readers.</h2>
+        <h2 className="text-center text-[24px] font-medium leading-7 text-ink md:text-[26px]">Made for careful writers.</h2>
         <div className="relative mx-auto mt-10 max-w-[1150px] md:mt-12">
           <button
             type="button"

@@ -25,7 +25,7 @@ export async function PATCH(req: Request, ctx: Ctx) {
   });
 }
 
-const KEYS: FeatureKey[] = ["ai", "plagiarism", "hallucination", "feedback"];
+const KEYS: FeatureKey[] = ["ai", "plagiarism", "feedback"];
 
 /** Re-scan: replace the text and the result of this scan (same id, same row in the history). */
 export async function PUT(req: Request, ctx: Ctx) {

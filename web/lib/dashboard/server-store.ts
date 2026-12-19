@@ -57,11 +57,19 @@ function serial<T>(fn: (dir: string) => Promise<T>): Promise<T> {
   return next;
 }
 
+/** An old row can hold the scan type "hallucination" (removed): it reads as an AI scan. */
+function normalizeScan(s: ScanRecord): ScanRecord {
+  const raw = (s.selected ?? []) as string[];
+  const known = new Set<string>(["ai", "plagiarism", "feedback"]);
+  const selected = [...new Set(raw.map((k) => (known.has(k) ? k : "ai")))] as FeatureKey[];
+  return { ...s, selected };
+}
+
 async function read(dir: string): Promise<Db> {
   try {
     const raw = await fs.readFile(fileIn(dir), "utf8");
     const db = JSON.parse(raw) as Partial<Db>;
-    return { scans: db.scans ?? [], folders: db.folders ?? [], profile: { ...DEFAULT_PROFILE, ...(db.profile ?? {}) } };
+    return { scans: (db.scans ?? []).map(normalizeScan), folders: db.folders ?? [], profile: { ...DEFAULT_PROFILE, ...(db.profile ?? {}) } };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code === "ENOENT") return { scans: [], folders: [], profile: { ...DEFAULT_PROFILE } };
     throw e;

@@ -15,7 +15,7 @@ const ROWS = [
   },
   {
     icon: Globe,
-    text: "The plagiarism and hallucination checks are the exception: they send short search phrases from your text, and the details of your references, to public search services and citation indexes such as Crossref and OpenAlex.",
+    text: "The plagiarism check is the exception: it sends short search phrases from your text to public search services such as a web search, Wikipedia and arXiv.",
   },
   {
     icon: HardDrive,

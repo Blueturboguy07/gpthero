@@ -7,11 +7,16 @@
 import { useSyncExternalStore } from "react";
 import { detect, errorMessage } from "./engine";
 import { recordScan, type InputKind, type SourceAnswer } from "./labels";
-import { runSourceCheck, type SourceCheckResult } from "./source-check";
 import type { DetectResult } from "./types";
 import { EngineError } from "./types";
 
-export type ScanKind = "ai" | "hallucination";
+/** "humanizer" scans run the same detection as "ai" scans. */
+export type ScanKind = "ai" | "humanizer";
+
+/** Old stored scans can hold a kind that no longer exists (for example "hallucination"): read it as "ai". */
+function normalizeKind(kind: unknown): ScanKind {
+  return kind === "humanizer" ? "humanizer" : "ai";
+}
 
 export interface ScanRecord {
   id: string;
@@ -22,7 +27,6 @@ export interface ScanRecord {
   startedAt: number;
   finishedAt?: number;
   result?: DetectResult;
-  sourceCheck?: SourceCheckResult;
   error?: { code: string; message: string };
   /** the scan that this one re-scans (edit pair in the labels store) */
   parentId?: string;
@@ -54,7 +58,10 @@ function load() {
   loaded = true;
   try {
     const raw = sessionStorage.getItem(KEY);
-    if (raw) current = JSON.parse(raw) as ScanRecord;
+    if (raw) {
+      const rec = JSON.parse(raw) as ScanRecord;
+      current = { ...rec, kind: normalizeKind(rec.kind) };
+    }
   } catch {
     current = null;
   }
@@ -97,7 +104,7 @@ export async function startScan(opts: {
   controller = new AbortController();
   const signal = controller.signal;
   const id = `${Date.now().toString(36)}-${(++seq).toString(36)}`;
-  const kind = opts.kind || "ai";
+  const kind = normalizeKind(opts.kind);
   const base: ScanRecord = {
     id,
     kind,
@@ -109,7 +116,7 @@ export async function startScan(opts: {
   };
   set(base);
   try {
-    if (kind === "ai") {
+    {
       const result = await detect(opts.text, signal);
       if (current?.id !== id) return current!;
       const answer = opts.parentId ? null : (opts.answer?.() ?? null);
@@ -123,10 +130,6 @@ export async function startScan(opts: {
         result,
         answer,
       });
-    } else {
-      const sourceCheck = await runSourceCheck(opts.text, signal);
-      if (current?.id !== id) return current!;
-      set({ ...base, status: "done", sourceCheck, finishedAt: Date.now() });
     }
   } catch (e) {
     if ((e as Error).name === "AbortError") return current!;

@@ -18,12 +18,15 @@ const nextConfig: NextConfig = {
     "/api/writing-studio/harper/[file]": ["./node_modules/harper.js/dist/*.wasm"],
   },
   // GPTHero has no contact, sales or team page. Old links land on publik's bug report form or on publik (the creator).
+  // The old detector pages are gone: their links land on the humanizer and on the scan page.
   async redirects() {
     const report = "https://publikhq.com/report?app=gpthero";
     return [
       { source: "/contact-us", destination: report, permanent: false },
       { source: "/sales", destination: report, permanent: false },
       { source: "/team", destination: "https://publikhq.com", permanent: false },
+      { source: "/hallucination-detector", destination: "/humanizer", permanent: false },
+      { source: "/hallucination-detector/scan", destination: "/scan", permanent: false },
     ];
   },
 };

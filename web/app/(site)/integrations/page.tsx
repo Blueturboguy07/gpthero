@@ -58,7 +58,7 @@ export default function Page() {
         <div className="container-page flex flex-col items-center gap-5 text-center">
           <span className="flex size-14 items-center justify-center rounded-full bg-white/10"><ShieldCheck className="size-7 text-green-200" /></span>
           <h2 className="max-w-[560px] text-headline text-white">{isHosted() ? "The AI scan runs on GPTHero's own detector" : "The AI scan runs on your machine"}</h2>
-          <p className="max-w-[520px] text-body-md text-gray-200">{isHosted() ? "A scan goes to GPTHero's detector on its own server, through the publik API. The plagiarism check and the hallucination check also send short search phrases and reference details to public services." : "The engine runs locally and sends no document to an outside service. Only the plagiarism check and the hallucination check send short search phrases and reference details to public services."}</p>
+          <p className="max-w-[520px] text-body-md text-gray-200">{isHosted() ? "A scan goes to GPTHero's detector on its own server, through the publik API. The plagiarism check also sends short search phrases to public services." : "The engine runs locally and sends no document to an outside service. Only the plagiarism check sends short search phrases to public services."}</p>
           <ButtonLink href="/privacy-policy" variant="white">Read the privacy policy</ButtonLink>
         </div>
       </section>

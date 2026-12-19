@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import type { DetectResult } from "@/lib/scan/types";
-import type { SourceCheckResult } from "@/lib/scan/source-check";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 
 /**
@@ -37,8 +36,6 @@ export interface ResultTabContext {
   /** id of the mark that the user clicked in the document (sentence marks use "s-<index>") */
   activeMarkId: string | null;
   setActiveMarkId: (id: string | null) => void;
-  /** Hallucination result passed from the scanner card, if any. */
-  sourceCheck?: SourceCheckResult;
   /**
    * Id of this scan in the labels store. Only /scan and the dashboard scan page set it; the AI tab then
    * records thumbs ratings (otherwise a rating is a local toast only).
@@ -54,7 +51,7 @@ export interface ResultTabContext {
 
 /** A tab of the result panel. A tab with the key of a built-in tab replaces it. */
 export interface ResultTab {
-  /** built-in keys: "ai", "feedback", "plagiarism", "hallucination" */
+  /** built-in keys: "ai", "feedback", "plagiarism" */
   key: string;
   label: string;
   icon?: ReactNode;
@@ -77,7 +74,7 @@ export interface AiSegment {
  * its file: web/components/<key>/scan-extensions.tsx (export `scanExtensions`).
  */
 export interface ScanExtensions {
-  /** Extra tabs; a tab with a built-in key ("ai", "feedback", "plagiarism", "hallucination") replaces it. */
+  /** Extra tabs; a tab with a built-in key ("ai", "feedback", "plagiarism") replaces it. */
   tabs?: ResultTab[];
   /** Extra or replacement segments of the AI tab ("sentences", "patterns", "vocab"). */
   aiSegments?: AiSegment[];

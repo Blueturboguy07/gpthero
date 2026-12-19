@@ -5,7 +5,7 @@ import { MAX_TEXT_CHARS, type FeatureKey, type StoredResult } from "@/lib/dashbo
 
 export const dynamic = "force-dynamic";
 
-const KEYS: FeatureKey[] = ["ai", "plagiarism", "hallucination", "feedback"];
+const KEYS: FeatureKey[] = ["ai", "plagiarism", "feedback"];
 
 export async function GET(req: Request) {
   return withDashboardUser(req, async () => {

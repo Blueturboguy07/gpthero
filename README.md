@@ -19,12 +19,12 @@ Each line below was run with real input on 2026-12-13.
 |---|---|---|
 | AI detector | `/`, `/scan` | Scans 250 to 60,000 characters. Verdict, AI / mixed / human split, sentence highlights, Advanced statistics, AI Vocab view. PDF, DOCX and TXT upload. |
 | Plagiarism | `/plagiarism-checker` | Searches the open web with keyless search, matches passages (winnowing + seed-extend), shows sources and matched words. |
-| Hallucination check | `/hallucination-detector` | Checks a reference list against Crossref, OpenAlex, arXiv, DataCite, Open Library and Wikipedia; finds claims that need a citation and checks them. |
+| Humanizer | `/humanizer` | Runs the same AI detection as the scanner. A "Humanize this text" button in the result rewrites the text and scans it again. |
 | Grammar | `/grammar-check`, `/grammar-check/editor` | Harper rules in the browser plus the local model; Accept and Dismiss per issue. |
 | AI vocabulary | `/ai-vocabulary` | Marks 6,435 words and phrases that language models use much more often than people. |
 | Expert feedback | `/expert-feedback`, `/expert-feedback/review`, `/expert-feedback/grade` | Rubric review with scores per criterion and comments tied to sentences. 16 reviewer templates, custom reviewers, batch grading. |
 | Writing replay | `/authorship`, `/authorship/write`, `/writing-report?id=...`, `/replay` | Records typing in the GPTHero editor and plays it back with a typing analysis (heuristic). |
-| Dashboard | `/dashboard`, `/dashboard/scans`, `/dashboard/settings/*` | Full scan with AI, plagiarism, hallucination and feedback checks in one run; scan history; usage; printable report. |
+| Dashboard | `/dashboard`, `/dashboard/scans`, `/dashboard/settings/*` | Full scan with AI, plagiarism and feedback checks in one run; scan history; usage; printable report. |
 | Live detection | `/live-detection` | Transcribes tab audio, microphone or an audio file in the browser (Whisper tiny) and scans the transcript. |
 | AI Vision | `/ai-vision` | Share of AI text in a sample of public Bluesky and Hacker News posts (sampler is off by default). |
 | How it works | `/how-it-works` | Interactive view of the scores of a real scan. |
