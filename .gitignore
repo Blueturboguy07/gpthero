@@ -10,3 +10,4 @@ __pycache__/
 /data/
 engine/features/*/data/
 .vercel
+.venv/
