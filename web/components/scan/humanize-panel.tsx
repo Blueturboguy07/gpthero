@@ -45,7 +45,7 @@ const NOW_LINE: Record<StepName, (run: HumanizerRun) => string> = {
 const STEP_NAME: Record<StepName, string> = {
   styles: "the style rewrite",
   sweep: "the sentence sweep",
-  review: "the Claude review",
+  review: "the review",
   scan: "the AI check",
 };
 
@@ -101,7 +101,7 @@ function stagesOf(run: HumanizerRun): Stage[] {
     },
     {
       key: "review",
-      label: "Claude review",
+      label: "Review",
       state: stateFor("review", !!review),
       detail: review ? (
         review.lost?.length ? (

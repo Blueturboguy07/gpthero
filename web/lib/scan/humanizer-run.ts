@@ -51,7 +51,7 @@ export type StepFn = (req: StepRequest, signal: AbortSignal) => Promise<StepAnsw
 
 export interface Version {
   text: string;
-  /** "Original", "Round 1 · style rewrite", "Round 1 · sweep 2", "Round 1 · Claude review" */
+  /** "Original", "Round 1 · style rewrite", "Round 1 · sweep 2", "Round 1 · review" */
   label: string;
   round: number;
   step: StepName | "original";
@@ -145,7 +145,7 @@ function working(s: HumanizerRun): string {
 export function stepLabel(round: number, step: StepName, sweep?: number): string {
   if (step === "styles") return `Round ${round} · style rewrite`;
   if (step === "sweep") return `Round ${round} · sweep ${sweep ?? 1}`;
-  if (step === "review") return `Round ${round} · Claude review`;
+  if (step === "review") return `Round ${round} · review`;
   return `Round ${round} · AI check`;
 }
 
@@ -371,7 +371,7 @@ export function clearRunFor(original: string) {
 // ---------------------------------------------------------------------------------------------------------------
 // Dev-only mock: localStorage["gpthero:mock-humanizer"] = "1" makes the run use scripted answers (1-2 s each,
 // a few words changed per step, human after round 2). "max": still AI after 5 rounds (round 3 is the best).
-// "fail": the first Claude review fails once (the "Try again" path). Never in production builds.
+// "fail": the first review fails once (the "Try again" path). Never in production builds.
 
 function mockMode(): string | null {
   if (process.env.NODE_ENV === "production" || typeof window === "undefined") return null;
