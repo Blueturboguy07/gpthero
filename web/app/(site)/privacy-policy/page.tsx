@@ -44,7 +44,7 @@ export default function Page() {
             </>
           ),
         },
-        { id: "text", title: "What happens to your text", body: (<><p>The web app sends your text to the GPTHero engine, which runs on the same computer or on a server that you choose. For the AI scan, the engine scores the text and returns the result. It does not keep the text, unless you said yes to the training store and labeled the text. The engine keeps text only for the features in section 2.</p><p>Features with a language model call a local Ollama server. Live Detection turns audio into text inside the browser. The audio never leaves it.</p></>) },
+        { id: "text", title: "What happens to your text", body: (<><p>The web app sends your text to the GPTHero engine, which runs on the same computer or on a server that you choose. For the AI scan, the engine scores the text and returns the result. It does not keep the text, unless you said yes to the training store and labeled the text. The engine keeps text only for the features in section 2.</p><p>Features with a language model call the provider set in the engine settings: a local Ollama server (the text stays on the computer) or an API provider such as Command Code, OpenRouter, OpenAI, Gemini or Anthropic (the text of each request is sent to that provider). Live Detection turns audio into text inside the browser. The audio never leaves it.</p></>) },
         {
           id: "third",
           title: "Outside services",
