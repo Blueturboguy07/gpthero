@@ -22,6 +22,7 @@ import { ORIGIN, topUpUrlFrom402 } from "@/lib/publik/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+export const maxDuration = 300; // a humanizer step can run for minutes
 
 const ENGINE = (process.env.LITMUS_ENGINE_URL || "http://127.0.0.1:8787").replace(/\/+$/, "");
 

@@ -19,6 +19,7 @@ import { changedRanges, changedWordCount } from "@/lib/scan/word-diff";
 import { AiTab, sentenceMarks } from "./ai-tab";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
 import { HighlightedText } from "./highlighted-text";
+import { HumanizeDock } from "./humanize-button";
 import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "./icons";
 import { FeedbackTab, PlagiarismTab, handoffText } from "./source-tabs";
 import { PACKAGE_AI_SEGMENTS, PACKAGE_TABS, mergeByKey } from "./extensions";
@@ -62,6 +63,11 @@ export interface ResultViewProps {
   sourceAnswer?: SourceAnswer | null;
   /** Called after "Undo" on the "You said" line deleted the answer. */
   onAnswerUndone?: () => void;
+  /**
+   * Show the "Humanize this text" dock at the top of the document pane (for "ai" and "mixed" results, and not
+   * while a humanizer run of this text exists). /scan sets it after the "who wrote this text?" dialog.
+   */
+  humanizeDock?: boolean;
 }
 
 const NO_TABS: ResultTab[] = [];
@@ -106,6 +112,7 @@ export function ResultView({
   labelSurface,
   sourceAnswer,
   onAnswerUndone,
+  humanizeDock,
 }: ResultViewProps) {
   const { toast } = useToast();
   const [tab, setTab] = useState<string>(initialTab || "ai");
@@ -243,6 +250,18 @@ export function ResultView({
     }
   };
 
+  const docClass = result?.document.class;
+  const dockClass = humanizeDock && status === "done" && !hz && (docClass === "ai" || docClass === "mixed") ? docClass : null;
+  // The dock starts the run; the live panel shows in the AI tab, so open it and bring the panel into view.
+  const onDockStart = () => {
+    switchTab("ai");
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLElement>('[data-testid="humanize-panel"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" }),
+      ),
+    );
+  };
+
   const chars = docText.length;
   const words = wordCount(docText);
 
@@ -322,6 +341,15 @@ export function ResultView({
   return (
     <div className={cn("flex min-h-0 flex-col overflow-y-auto bg-white lg:flex-row lg:overflow-hidden", className)}>
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:order-2 max-lg:flex-none max-lg:border-t max-lg:border-line" aria-label="Document">
+        {dockClass && result ? (
+          <HumanizeDock
+            cls={dockClass}
+            text={text}
+            scanId={scanId}
+            originalScan={{ ai_probability: result.document.ai_probability, class: result.document.class }}
+            onStart={onDockStart}
+          />
+        ) : null}
         <div ref={docRef} className="min-h-0 flex-1 lg:overflow-y-auto">
           <ScanProgress running={status === "running"} words={scanWords} />
           <div className="mx-auto w-full max-w-[720px] px-6 pb-16 pt-8 sm:px-8 sm:pt-10">

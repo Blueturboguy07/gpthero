@@ -20,7 +20,7 @@ import {
 } from "@/lib/scan/analysis";
 import type { DetectParagraph, DetectResult } from "@/lib/scan/types";
 import {
-  SOURCE_LABEL,
+  answerLabel,
   newRatingId,
   recordRating,
   undoAnswer,
@@ -125,7 +125,7 @@ export function AiTab({
 
         <VerdictBlock result={result} />
 
-        {d.class === "ai" ? (
+        {d.class === "ai" || d.class === "mixed" ? (
           <HumanizeButton text={ctx.text} scanId={ctx.scanId} originalScan={{ ai_probability: d.ai_probability, class: d.class }} />
         ) : null}
 
@@ -370,14 +370,15 @@ function ResultRating({ ctx, result }: { ctx: ResultTabContext; result: DetectRe
   );
 }
 
-/** F3: "You said: ..." + Undo, only when this scan has a before-verdict answer. No new answer after the verdict. */
+/** F3: "You said: ..." + Undo, only when this scan has an answer "who wrote this text?". */
 function YouSaid({ ctx }: { ctx: ResultTabContext }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState(false);
   /** the scan whose answer was just deleted (a re-scan has a new id, so the line goes away) */
   const [undoneFor, setUndoneFor] = useState<string | null>(null);
   const done = !!ctx.scanId && undoneFor === ctx.scanId;
-  const value = ctx.sourceAnswer?.value;
+  const answer = ctx.sourceAnswer;
+  const value = answer?.value;
   if (!ctx.scanId || (!value && !done)) return null;
   if (done || !value)
     return (
@@ -387,14 +388,15 @@ function YouSaid({ ctx }: { ctx: ResultTabContext }) {
     );
   return (
     <p className="-mb-2 text-[13px] leading-5 text-ink">
-      You said: {SOURCE_LABEL[value]}.{" "}
+      You said: {answerLabel(answer!)}.{" "}
       <button
         type="button"
         disabled={busy}
         onClick={async () => {
           setBusy(true);
           try {
-            await undoAnswer(ctx.scanId!);
+            // The hosted version has no training store: the answer lives in this tab only.
+            if (!isHostedClient()) await undoAnswer(ctx.scanId!);
             setUndoneFor(ctx.scanId!);
             ctx.onAnswerUndone?.();
           } catch {

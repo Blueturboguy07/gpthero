@@ -19,18 +19,23 @@ export type RatingReason = "ai_but_mine" | "human_but_ai" | "sentences_wrong" | 
 export type LabelSurface = "scan_page" | "dashboard";
 export type InputKind = "paste" | "upload" | "example" | "rescan" | "editor";
 
-/** The F1/F2 answer that goes with a scan (the design notes section 4.2). */
+/**
+ * The answer "who wrote this text?" that goes with a scan (the design notes section 4.2).
+ * "row-v1": the old optional row on the scanner card, before the verdict (verdict_visible 0).
+ * "after-v1": the required dialog on /scan, 2.5 s after the result shows (verdict_visible 1). The engine never
+ * keeps the text for an answer given after the verdict (engine/features/labels/store.py), so consent does not apply.
+ */
 export interface SourceAnswer {
   value: SourceValue | null;
   ai_tool: string | null;
   edit_level: EditLevel | null;
-  /** ms from the first render of the row to the tap */
+  /** ms from the first render of the question to the tap */
   answer_ms: number | null;
-  /** 0 by construction: the scanner card shows the row before the result page opens */
-  verdict_visible: 0;
+  /** 0: asked before the result page opened; 1: asked while the result shows */
+  verdict_visible: 0 | 1;
   ask_mode: "row";
   p_ask: 1;
-  wording_version: "row-v1";
+  wording_version: "row-v1" | "after-v1";
   order_variant: "fixed";
   skips_before: number;
   skipped: boolean;
@@ -47,6 +52,39 @@ export const SOURCE_OPTIONS: { value: SourceValue; label: string; tooltip?: stri
 export const SOURCE_LABEL: Record<SourceValue, string> = Object.fromEntries(
   SOURCE_OPTIONS.map((o) => [o.value, o.label]),
 ) as Record<SourceValue, string>;
+/** The choices of the dialog after the result ("after-v1"). "Not sure" is a small text button that records "not_mine". */
+export const AFTER_OPTIONS: { value: Exclude<SourceValue, "not_mine">; label: string }[] = [
+  { value: "ai", label: "Entirely AI" },
+  { value: "mixed", label: "Partly AI" },
+  { value: "self", label: "Entirely human" },
+];
+export const NOT_SURE: SourceValue = "not_mine";
+const AFTER_LABEL: Record<SourceValue, string> = { ai: "Entirely AI", mixed: "Partly AI", self: "Entirely human", not_mine: "Not sure" };
+
+/** The words of the answer as the person saw them ("You said: ..."). */
+export function answerLabel(a: SourceAnswer): string {
+  if (!a.value) return "";
+  return a.wording_version === "after-v1" ? AFTER_LABEL[a.value] : SOURCE_LABEL[a.value];
+}
+
+/** The answer record of the dialog after the result. */
+export function afterAnswer(value: SourceValue, answerMs: number | null): SourceAnswer {
+  return {
+    value,
+    ai_tool: null,
+    edit_level: null,
+    answer_ms: answerMs,
+    verdict_visible: 1,
+    ask_mode: "row",
+    p_ask: 1,
+    wording_version: "after-v1",
+    order_variant: "fixed",
+    skips_before: 0,
+    skipped: false,
+    paused: false,
+    consent_shown: false,
+  };
+}
 export const AI_TOOLS: { value: string; label: string }[] = aiTools.tools;
 export const EDIT_OPTIONS: { value: EditLevel; label: string }[] = [
   { value: "none", label: "No" },
@@ -344,7 +382,7 @@ export function noteConsentFromSettings() {
 
 // ------------------------------------------------------------------ records (fire and forget)
 
-/** Record one finished AI scan with its optional before-verdict answer. Never throws, never waits. */
+/** Record one finished AI scan with its optional answer. Never throws, never waits. */
 export function recordScan(input: {
   scanId: string;
   parentId?: string | null;
@@ -355,8 +393,7 @@ export function recordScan(input: {
   answer?: SourceAnswer | null;
 }): void {
   const d = input.result.document;
-  const meta = input.result.meta || {};
-  const modelVersion = String(meta.model_version || meta.model || "unknown");
+  const modelVersion = detectorOf(input.result);
   void (async () => {
     try {
       await pendingConsent;
@@ -377,6 +414,40 @@ export function recordScan(input: {
       /* a label error never reaches the user */
     }
   })();
+}
+
+/**
+ * "Yes, share it" on the second step of the dialog after the result: the text, the answer and the result go to
+ * GPTHero's public dataset (POST /api/labels/share, same origin). Fire and forget: an error or a 404 never
+ * reaches the user. Not part of the local training store, so it also runs in the hosted version.
+ */
+export function shareLabel(input: {
+  scanId: string;
+  text: string;
+  answer: SourceValue;
+  resultClass: DetectResult["document"]["class"];
+  aiProbability: number;
+  detector: string;
+}): void {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 10_000);
+  fetch("/api/labels/share", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(input),
+    signal: ctrl.signal,
+    cache: "no-store",
+  })
+    .catch(() => {
+      /* a share error never reaches the user */
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+/** The detector name of a result (model version), for records and shares. */
+export function detectorOf(result: DetectResult): string {
+  const meta = result.meta || {};
+  return String(meta.model_version || meta.model || "unknown");
 }
 
 /** F3 "Undo" after the verdict: deletes the answer (and a kept text of this scan). */

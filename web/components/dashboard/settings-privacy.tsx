@@ -32,15 +32,21 @@ export function PrivacySettings() {
 
 function HostedPrivacySettings() {
   const [busy, setBusy] = useState(false);
+  const prefs = useLabelPrefs();
   return (
     <div data-testid="privacy-settings">
       <SectionTitle>Privacy</SectionTitle>
       <SettingsCard className="p-5">
         <div className="space-y-2 text-[13px] leading-5 text-muted">
-          <p>The hosted version of GPTHero has no training store. It keeps no labels and no texts to train a model.</p>
+          <p>The hosted version of GPTHero has no training store. It keeps no labels and no texts to train a model, except a result that you choose to share (&quot;Yes, share it&quot; after a scan).</p>
           <p>Each scan sends its text to GPTHero&apos;s detector on its own server, through the publik API. publik handles the sign-in and the payment.</p>
           <p>Scan history in the hosted version is temporary. The server can delete it at any time.</p>
         </div>
+        <div className="my-5 h-px bg-gray-100" />
+        <SwitchRow label="Ask me who wrote each text" checked={!prefs.asksOff} onToggle={() => setQuestionsOn(prefs.asksOff)}>
+          <p>A question after each AI scan, a few seconds after the result shows. Your answer does not change the result.</p>
+          <p>After your answer, GPTHero also asks if you want to share the result in its public dataset. Off: neither question shows.</p>
+        </SwitchRow>
         <div className="mt-5">
           <Button
             variant="white"
@@ -155,7 +161,7 @@ function LocalPrivacySettings() {
         >
           <p>Off: GPTHero keeps only your answers, the result and a fingerprint of the text. Off also deletes texts that it kept.</p>
           <p>On: GPTHero also keeps the text of each scan that you label.</p>
-          <p>Everything stays on this computer.</p>
+          <p>Everything stays on this computer, except a result that you choose to share (&quot;Yes, share it&quot; after a scan).</p>
         </SwitchRow>
         {askConsent ? (
           <ConsentCard
@@ -175,7 +181,8 @@ function LocalPrivacySettings() {
         <div className="my-5 h-px bg-gray-100" />
 
         <SwitchRow label="Ask me who wrote each text" checked={!prefs.asksOff} onToggle={() => setQuestionsOn(prefs.asksOff)}>
-          <p>An optional question on the scanner card, before the result. Your answer does not change the result.</p>
+          <p>A question after each AI scan, a few seconds after the result shows. Your answer does not change the result.</p>
+          <p>After your answer, GPTHero also asks if you want to share the result in its public dataset. Off: neither question shows.</p>
           {paused ? <p>The question is paused for {paused === 1 ? "1 more day" : `${paused} more days`} after 3 skips. Turn the switch off and on to ask again now.</p> : null}
         </SwitchRow>
 

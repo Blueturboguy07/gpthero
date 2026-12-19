@@ -13,12 +13,10 @@ import { examples as fetchExamples, errorMessage, extract } from "@/lib/scan/eng
 import { startScan, type ScanKind } from "@/lib/scan/store";
 import type { ExampleText } from "@/lib/scan/types";
 import { wordCount } from "@/lib/scan/analysis";
-import { setConsent, setQuestionsOn, useConsent, useLabelPrefs, type InputKind } from "@/lib/scan/labels";
+import type { InputKind } from "@/lib/scan/labels";
 import { usePublik } from "@/components/publik/publik-provider";
-import { ConsentCard } from "./consent-card";
 import { DetectorRingIcon, SourceSpiralIcon } from "./icons";
 import { PrivacyModal } from "./privacy-modal";
-import { EMPTY_ROW, SourceRow, rowAnswer, type RowState } from "./source-row";
 
 export const MIN_CHARS = 250;
 export const MIN_WORDS = 40;
@@ -78,21 +76,9 @@ export function ScannerCard({
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const uploadAbort = useRef<AbortController | null>(null);
-  // F1 + F2 "who wrote this text?" (source-row.tsx). The ref holds the latest answer: a scan reads it when the
-  // result arrives, because the user may answer while the scan runs.
-  const [row, setRow] = useState<RowState>(EMPTY_ROW);
-  const rowRef = useRef<RowState>(EMPTY_ROW);
+  // "Who wrote this text?" is asked on /scan after the result (who-wrote-dialog.tsx), not on this card.
   const [inputKind, setInputKind] = useState<InputKind>("paste");
-  const prefs = useLabelPrefs();
   const publik = usePublik();
-  // The hosted version has no training store: no "who wrote this text?" row and no consent card.
-  const consent = useConsent(!publik.hosted);
-  const updateRow = useCallback((next: RowState) => {
-    rowRef.current = next;
-    setRow(next);
-  }, []);
-  const focusScan = () =>
-    requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>('[data-testid="scan-button"]')?.focus());
 
   useEffect(() => {
     let alive = true;
@@ -111,7 +97,6 @@ export function ScannerCard({
   const loadExample = (c: ChipDef) => {
     setText(c.text);
     setError(null);
-    updateRow(EMPTY_ROW);
     setInputKind("example");
     requestAnimationFrame(() => {
       if (areaRef.current) areaRef.current.scrollTop = 0;
@@ -130,7 +115,6 @@ export function ScannerCard({
       try {
         const r = await extract(f, ctrl.signal);
         setText(r.text);
-        updateRow(EMPTY_ROW);
         setInputKind("upload");
         if (r.warnings?.length) toast({ kind: "info", message: r.warnings.join(" ") });
         if (!r.meets_min_length) setError(`Please enter at least ${MIN_CHARS} characters to scan.`);
@@ -143,24 +127,8 @@ export function ScannerCard({
         }
       }
     },
-    [toast, updateRow, publik],
+    [toast, publik],
   );
-
-  const trimmedText = text.trim();
-  const meetsMin = useMemo(
-    () => trimmedText.length >= MIN_CHARS && wordCount(trimmedText) >= MIN_WORDS,
-    [trimmedText],
-  );
-  // The row shows only in AI mode, at the engine minimum, with questions on and not paused (plan section 4.2).
-  const rowVisible = !publik.hosted && mode === "ai" && meetsMin && !prefs.asksOff && !prefs.paused && !row.skipped;
-
-  const chooseConsent = (choice: "train" | "declined") => {
-    updateRow({ ...rowRef.current, step: "saved" });
-    requestAnimationFrame(() => rootRef.current?.querySelector<HTMLElement>("[data-source-row]")?.focus());
-    setConsent(choice).catch(() =>
-      toast({ kind: "error", message: "The training store did not answer. Your choice was not saved." }),
-    );
-  };
 
   const scan = async () => {
     if (busy) return;
@@ -191,7 +159,6 @@ export function ScannerCard({
       kind: mode,
       title: firstWords(text),
       inputKind,
-      answer: () => rowAnswer(rowRef.current),
     });
     clearTimeout(timer);
     if (moved) return;
@@ -257,18 +224,11 @@ export function ScannerCard({
                 setText(e.target.value);
                 // A validation message belongs to the last Scan press; editing the text clears it.
                 if (error) setError(null);
-                // A new text gets a new question.
-                if (!e.target.value) {
-                  updateRow(EMPTY_ROW);
-                  setInputKind("paste");
-                }
+                if (!e.target.value) setInputKind("paste");
               }}
               onPaste={(e) => {
                 const el = e.currentTarget;
-                if (el.selectionStart === 0 && el.selectionEnd === el.value.length) {
-                  updateRow(EMPTY_ROW);
-                  setInputKind("paste");
-                }
+                if (el.selectionStart === 0 && el.selectionEnd === el.value.length) setInputKind("paste");
               }}
               spellCheck={false}
               className={cn(
@@ -345,23 +305,6 @@ export function ScannerCard({
             })}
           </div>
 
-          {rowVisible ? (
-            row.step === "consent" ? (
-              <ConsentCard onChoice={chooseConsent} />
-            ) : (
-              <SourceRow
-                state={row}
-                onChange={updateRow}
-                consent={consent}
-                onNeverAsk={() => {
-                  setQuestionsOn(false);
-                  toast({ kind: "info", message: "GPTHero will not ask again. You can turn the question on in Settings > Privacy." });
-                  focusScan();
-                }}
-                onSkip={focusScan}
-              />
-            )
-          ) : null}
 
           <div className="flex flex-col gap-3 border-t border-line px-6 py-4 sm:min-h-[77px] sm:flex-row sm:items-center sm:gap-3 sm:px-8">
             <div className="flex items-center gap-3">

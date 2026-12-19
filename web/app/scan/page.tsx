@@ -1,21 +1,44 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { ResultView } from "@/components/scan/result-view";
 import { ScannerCard } from "@/components/scan/scanner-card";
 import { Wordmark } from "@/components/site/wordmark";
 import { buttonClass } from "@/components/ui/button";
-import { clearAnswer, resumeIfNeeded, startScan, useScan } from "@/lib/scan/store";
+import { WhoWroteDialog } from "@/components/scan/who-wrote-dialog";
+import { afterAnswer, detectorOf, labelPrefs, shareLabel } from "@/lib/scan/labels";
+import { answerScan, clearAnswer, dialogStep, getScan, markShared, resumeIfNeeded, startScan, useScan } from "@/lib/scan/store";
+
+/** The dialog "Who wrote this text?" opens this long after the result shows; the dock slides down after it. */
+const REVEAL_MS = 2500;
 
 /**
  * Result workspace for scans started on the public pages. No account:
  * the scan and the result live in this browser tab (sessionStorage).
+ * 2.5 s after an AI result shows, a required dialog asks who wrote the text, then whether to share the result
+ * (who-wrote-dialog.tsx). After it closes (or 2.5 s after the result when no dialog shows), the "Humanize this
+ * text" dock slides down over the document for "ai" and "mixed" results.
  */
 export default function ScanPage() {
   const scan = useScan();
   useEffect(() => resumeIfNeeded(), []);
+
+  const resultId = scan?.status === "done" && scan.result ? scan.id : null;
+  const [revealedFor, setRevealedFor] = useState<string | null>(null);
+  useEffect(() => {
+    if (!resultId) return;
+    const t = setTimeout(() => {
+      // "Ask me who wrote each text" was turned off after the scan: send the waiting record without an answer.
+      const s = getScan();
+      if (s?.id === resultId && s.ask === "pending" && labelPrefs().asksOff) answerScan(resultId, null);
+      setRevealedFor(resultId);
+    }, REVEAL_MS);
+    return () => clearTimeout(t);
+  }, [resultId]);
+  const revealed = resultId !== null && revealedFor === resultId;
+  const step = revealed ? dialogStep(scan) : null;
 
   return (
     <>
@@ -44,8 +67,29 @@ export default function ScanPage() {
           scanId={scan.result ? scan.id : undefined}
           sourceAnswer={scan.answer}
           onAnswerUndone={() => clearAnswer(scan.id)}
+          humanizeDock={revealed && !step}
         />
-      ) : (
+      ) : null}
+      {scan && step ? (
+        <WhoWroteDialog
+          step={step}
+          onAnswer={(value, ms) => answerScan(scan.id, afterAnswer(value, ms))}
+          onShare={(yes) => {
+            const value = scan.answer?.value;
+            if (yes && value && scan.result)
+              shareLabel({
+                scanId: scan.id,
+                text: scan.text,
+                answer: value,
+                resultClass: scan.result.document.class,
+                aiProbability: scan.result.document.ai_probability,
+                detector: detectorOf(scan.result),
+              });
+            markShared(scan.id, yes ? "yes" : "no");
+          }}
+        />
+      ) : null}
+      {scan ? null : (
         <div className="flex flex-1 items-start justify-center overflow-y-auto bg-sand px-6 py-16">
           <div className="w-full max-w-[630px]">
             <h2 className="mb-2 text-headline text-ink">Start a scan</h2>

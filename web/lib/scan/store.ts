@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from "react";
 import { detect, errorMessage } from "./engine";
-import { recordScan, type InputKind, type SourceAnswer } from "./labels";
+import { labelPrefs, recordScan, type InputKind, type SourceAnswer } from "./labels";
 import type { DetectResult } from "./types";
 import { EngineError } from "./types";
 
@@ -30,8 +30,17 @@ export interface ScanRecord {
   error?: { code: string; message: string };
   /** the scan that this one re-scans (edit pair in the labels store) */
   parentId?: string;
-  /** the before-verdict answer from the scanner card ("who wrote this text?"), if any */
+  /** the answer "who wrote this text?" of this scan, if any */
   answer?: SourceAnswer | null;
+  /** how the text came in (paste, upload, example); kept for the labels record that waits for the answer */
+  inputKind?: InputKind;
+  /**
+   * "pending": /scan asks "who wrote this text?" 2.5 s after the result; the labels record waits for the answer
+   * (answerScan). "done": the question was answered (or not needed). Absent: the scan asks nothing.
+   */
+  ask?: "pending" | "done";
+  /** the answer of the second step of the dialog ("Share this result to improve GPTHero?"), this scan only */
+  shared?: "yes" | "no";
 }
 
 const KEY = "litmus:current-scan";
@@ -88,8 +97,10 @@ let controller: AbortController | null = null;
 
 /**
  * Start a scan. Resolves with the finished record (also on error).
- * `answer` is read when the AI result arrives (the user may answer while the scan runs). A finished AI scan
- * is recorded in the labels store, fire and forget (lib/scan/labels.ts): it never delays the result.
+ * `answer` (optional, before the verdict) is read when the AI result arrives. A finished AI scan is recorded in
+ * the labels store, fire and forget (lib/scan/labels.ts): it never delays the result. A first scan of kind "ai"
+ * without an answer gets `ask: "pending"` (unless "Ask me who wrote each text" is off): /scan asks the question
+ * after the result, and the record goes to the store with the answer (answerScan).
  */
 export async function startScan(opts: {
   text: string;
@@ -120,16 +131,19 @@ export async function startScan(opts: {
       const result = await detect(opts.text, signal);
       if (current?.id !== id) return current!;
       const answer = opts.parentId ? null : (opts.answer?.() ?? null);
-      set({ ...base, status: "done", result, finishedAt: Date.now(), answer });
-      recordScan({
-        scanId: id,
-        parentId: opts.parentId,
-        surface: "scan_page",
-        inputKind: opts.parentId ? "rescan" : opts.inputKind || "paste",
-        text: opts.text,
-        result,
-        answer,
-      });
+      const inputKind: InputKind = opts.parentId ? "rescan" : opts.inputKind || "paste";
+      const ask = kind === "ai" && !opts.parentId && !answer && !labelPrefs().asksOff;
+      set({ ...base, status: "done", result, finishedAt: Date.now(), answer, inputKind, ...(ask ? { ask: "pending" as const } : {}) });
+      if (!ask)
+        recordScan({
+          scanId: id,
+          parentId: opts.parentId,
+          surface: "scan_page",
+          inputKind,
+          text: opts.text,
+          result,
+          answer,
+        });
     }
   } catch (e) {
     if ((e as Error).name === "AbortError") return current!;
@@ -137,6 +151,38 @@ export async function startScan(opts: {
     set({ ...base, status: "error", error: { code, message: errorMessage(e) }, finishedAt: Date.now() });
   }
   return current!;
+}
+
+/**
+ * The answer of the question after the result (null: the question did not show, for example because it was
+ * turned off). Sends the waiting labels record with the answer, once per scan.
+ */
+export function answerScan(id: string, answer: SourceAnswer | null) {
+  load();
+  if (current?.id !== id || current.ask !== "pending" || !current.result) return;
+  set({ ...current, ask: "done", answer });
+  recordScan({
+    scanId: id,
+    surface: "scan_page",
+    inputKind: current.inputKind || "paste",
+    text: current.text,
+    result: current.result,
+    answer,
+  });
+}
+
+/** The second step of the dialog ("Share this result?") was answered for this scan. */
+export function markShared(id: string, choice: "yes" | "no") {
+  load();
+  if (current?.id === id && !current.shared) set({ ...current, shared: choice });
+}
+
+/** The dialog after the result still has a step for this scan: the question, or the share step after an answer. */
+export function dialogStep(s: ScanRecord | null): "who" | "share" | null {
+  if (!s || s.status !== "done" || !s.result) return null;
+  if (s.ask === "pending") return "who";
+  if (s.ask === "done" && s.answer?.value && s.answer.wording_version === "after-v1" && !s.shared) return "share";
+  return null;
 }
 
 /** The F3 "Undo" on the AI tab removed the answer of the current scan. */

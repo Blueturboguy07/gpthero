@@ -1,43 +1,158 @@
 "use client";
 
-import { Wand2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useState } from "react";
+import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
+import { cn } from "@/lib/cn";
 import { engineStep, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import type { DocClass } from "@/lib/scan/types";
 import { HumanizePanel } from "./humanize-panel";
 
+export interface HumanizeTarget {
+  text: string;
+  scanId?: string;
+  originalScan?: { ai_probability: number; class: DocClass };
+}
+
 /**
- * "Humanize this text": shown right below the AI rating when the result is AI.
+ * Start the live humanizer run of a scanned text. The button below the AI rating and the dock over the document
+ * both call it, so both control the same run (one run at a time, lib/scan/humanizer-run.ts).
+ */
+export function startHumanize({ text, scanId, originalScan }: HumanizeTarget) {
+  startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
+}
+
+/**
+ * Glow + pulse that draws the eye: 3 gold pulses (2 s each), then a static gold glow. The pulse also stops after
+ * the first hover. With reduced motion only the static glow shows.
+ */
+function usePulse() {
+  const [calm, setCalm] = useState(false);
+  return {
+    className: cn("hz-glow", !calm && "animate-hz-pulse motion-reduce:animate-none"),
+    onMouseEnter: () => setCalm(true),
+  };
+}
+
+/**
+ * "Humanize this text": shown right below the AI rating when the result is AI or mixed.
  * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
  * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
  * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
  * `scanId` links that new scan to the one it came from.
  */
-export function HumanizeButton({
-  text,
-  scanId,
-  originalScan,
-}: {
-  text: string;
-  scanId?: string;
-  originalScan?: { ai_probability: number; class: DocClass };
-}) {
+export function HumanizeButton(props: HumanizeTarget) {
   const run = useHumanizerRun();
-  if (run && run.original === text) return <HumanizePanel run={run} />;
-
-  const start = () => startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
+  const pulse = usePulse();
+  if (run && run.original === props.text) return <HumanizePanel run={run} />;
 
   return (
     <div>
-      <Button
+      <button
+        type="button"
         data-testid="humanize-button"
-        variant="dark"
-        size="md"
-        onClick={start}
-        icon={<Wand2 className="size-4" strokeWidth={1.75} aria-hidden />}
+        onClick={() => startHumanize(props)}
+        onMouseEnter={pulse.onMouseEnter}
+        className={cn(
+          "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring",
+          pulse.className,
+        )}
       >
+        <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
         Humanize this text
-      </Button>
+      </button>
+    </div>
+  );
+}
+
+const DOCK_LINE: Record<"ai" | "mixed", string> = {
+  ai: "We found AI writing in this text. Rewrite it to read like you.",
+  mixed: "Parts of this text read as AI. Rewrite them to read like you.",
+};
+
+/**
+ * The humanize dock at the top of the document pane (result-view.tsx). It slides down and takes its own space
+ * (the text moves down). The chevron collapses it to a slim tab. Pressing it starts the same run as the button.
+ */
+export function HumanizeDock({ cls, onStart, ...target }: HumanizeTarget & { cls: "ai" | "mixed"; onStart?: () => void }) {
+  const [collapsed, setCollapsed] = useState(false);
+  // The wrapper clips while it slides open; after that the glow may spill over the padding.
+  const [opened, setOpened] = useState(false);
+  const pulse = usePulse();
+  const start = () => {
+    startHumanize(target);
+    onStart?.();
+  };
+
+  return (
+    <div
+      className="no-print grid shrink-0 animate-dock-open"
+      data-testid="humanize-dock"
+      data-collapsed={collapsed || undefined}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget) setOpened(true);
+      }}
+    >
+      <div className={cn("min-h-0", !opened && "overflow-hidden")}>
+        <div className="mx-auto w-full max-w-[720px] px-6 pb-1 pt-4 sm:px-8 sm:pt-5">
+          {collapsed ? (
+            <div className="inline-flex animate-dock-in items-center gap-1 rounded-full bg-ai-75 p-1 pl-1 hz-glow">
+              <button
+                type="button"
+                data-testid="humanize-dock-start"
+                onClick={start}
+                className="inline-flex h-8 items-center gap-2 rounded-full px-3 text-[14px] font-semibold text-ink hover:bg-ai-100 focus-ring"
+              >
+                <Wand2 className="size-4 text-ai-700" strokeWidth={1.75} aria-hidden />
+                Humanize this text
+              </button>
+              <button
+                type="button"
+                aria-label="Show the humanize dock"
+                aria-expanded={false}
+                onClick={() => setCollapsed(false)}
+                className="flex size-8 items-center justify-center rounded-full text-ai-700 hover:bg-ai-100 focus-ring"
+              >
+                <ChevronDown className="size-4" aria-hidden />
+              </button>
+            </div>
+          ) : (
+            <div className="animate-dock-in pb-2">
+              <div
+                onMouseEnter={pulse.onMouseEnter}
+                style={{ ["--hz-scale" as string]: "1.012" }}
+                className={cn("flex items-center gap-2 rounded-2xl bg-[linear-gradient(100deg,var(--color-ai-100),#fff_75%)] p-2 sm:gap-3 sm:p-3", pulse.className)}
+              >
+                <button
+                  type="button"
+                  data-testid="humanize-dock-start"
+                  onClick={start}
+                  className="group flex min-w-0 flex-1 items-center gap-3 rounded-xl p-1 text-left focus-ring sm:gap-4"
+                >
+                  <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-ink text-ai-400 sm:size-14">
+                    <Wand2 className="size-5 sm:size-6" strokeWidth={1.75} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[18px] font-semibold leading-6 text-ink sm:text-[22px] sm:leading-7">Humanize this text</span>
+                    <span className="mt-0.5 block text-[13px] leading-5 text-ink/70 sm:text-[14px]">{DOCK_LINE[cls]}</span>
+                  </span>
+                  <span className="hidden h-10 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-[14px] font-medium text-gray-50 transition-colors group-hover:bg-gray-600 md:inline-flex">
+                    Start <ArrowRight className="size-4" aria-hidden />
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  aria-label="Hide the humanize dock"
+                  aria-expanded
+                  onClick={() => setCollapsed(true)}
+                  className="flex size-9 shrink-0 items-center justify-center self-start rounded-full text-ink/60 hover:bg-black/5 hover:text-ink focus-ring"
+                >
+                  <ChevronUp className="size-5" aria-hidden />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

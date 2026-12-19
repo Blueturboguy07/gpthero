@@ -16,7 +16,7 @@ import contextvars
 import os
 import re
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from llm_provider import chat, served_model
 
@@ -110,17 +110,65 @@ def parts_of(text: str) -> list[str]:
     return out
 
 
-def _parallel(fns):
-    """Run LLM calls side by side. Each thread gets a copy of the context: the publik key of the request lives there."""
-    with ThreadPoolExecutor(max_workers=max(1, len(fns))) as ex:
-        futs = [ex.submit(contextvars.copy_context().run, f) for f in fns]
-        out = []
-        for f in futs:
-            try:
-                out.append(f.result())
-            except Exception as e:  # one failed rewrite must not stop the others
-                out.append(e)
-        return out
+def split_parts(text: str, size: int = PART_WORDS) -> list[tuple[str, str]]:
+    """Parts for the live steps: (body, separator) pairs with "".join(b + s) == text.strip(). Short paragraphs are
+    grouped to about PART_WORDS words like parts_of; a paragraph longer than PART_WORDS is cut at sentence ends into
+    near-equal pieces, so a text with no blank lines is not one huge part (the detector reads only 1024 tokens)."""
+    bits = re.split(r"(\n\s*\n)", text.strip())
+    units: list[tuple[str, str]] = []
+    for k in range(0, len(bits), 2):
+        para, sep = bits[k], bits[k + 1] if k + 1 < len(bits) else ""
+        w = words(para)
+        if w <= size:
+            units.append((para, sep)); continue
+        sents = split_sentences(para)
+        target = w / -(-w // size)
+        chunks, cur, n = [], [], 0
+        for x in sents:
+            cur.append(x); n += words(x)
+            if n >= target:
+                chunks.append("".join(cur)); cur, n = [], 0
+        if cur:
+            if chunks and n < MIN_PART_WORDS:
+                chunks[-1] += "".join(cur)
+            else:
+                chunks.append("".join(cur))
+        for j, raw in enumerate(chunks):
+            body = raw.rstrip()
+            units.append((body, raw[len(body):] + (sep if j == len(chunks) - 1 else "")))
+    parts: list[tuple[str, str]] = []
+    cur_b, cur_s, n = "", "", 0
+    for body, sep in units:
+        w = words(body)
+        if cur_b and n + w > size:
+            parts.append((cur_b, cur_s)); cur_b, cur_s, n = "", "", 0
+        cur_b = cur_b + cur_s + body if cur_b else body
+        cur_s = sep; n += w
+    if cur_b:
+        parts.append((cur_b, cur_s))
+    return parts
+
+
+def join_parts(parts: list[tuple[str, str]], bodies: list[str]) -> str:
+    return "".join(b + sep for b, (_, sep) in zip(bodies, parts))
+
+
+def _parallel(fns, timeout: float | None = None):
+    """Run LLM calls side by side. Each thread gets a copy of the context: the publik key of the request lives there.
+    With a timeout, a call that is not done in time counts as failed (TimeoutError) and the others are kept."""
+    ex = ThreadPoolExecutor(max_workers=max(1, len(fns)))
+    futs = [ex.submit(contextvars.copy_context().run, f) for f in fns]
+    done, _ = wait(futs, timeout=None if timeout is None else max(0.0, timeout))
+    out = []
+    for f in futs:
+        if f not in done:
+            out.append(TimeoutError("the LLM call did not finish in time")); continue
+        try:
+            out.append(f.result())
+        except Exception as e:  # one failed rewrite must not stop the others
+            out.append(e)
+    ex.shutdown(wait=timeout is None, cancel_futures=True)
+    return out
 
 
 def humanize_part(part: str, styles=ORDER, second_pass: bool = True, target_p: float = 0.5) -> dict:
@@ -233,7 +281,9 @@ def _score_remote(url: str, texts: list[str]) -> list[dict]:
 def score_many(texts: list[str]) -> list[dict]:
     """Quick scores of many texts. With LITMUS_SCORE_URL set (the hosted engine), the texts go out as parallel requests
     to POST /v1/humanizer/score, so several engine copies score at the same time; a failed request is scored here."""
-    url = os.environ.get("LITMUS_SCORE_URL", "").strip()
+    # Off unless LITMUS_HZ_FANOUT=1: on Vercel fluid compute the fan-out requests often land on the SAME instance,
+    # and dozens of model runs on 2 vCPU made one score take 2 minutes (2026-12-19).
+    url = os.environ.get("LITMUS_SCORE_URL", "").strip() if os.environ.get("LITMUS_HZ_FANOUT") == "1" else ""
     if not url or len(texts) <= 1:
         return [quick_score(t) for t in texts]
     chunks = [texts[k:k + SCORE_CHUNK] for k in range(0, len(texts), SCORE_CHUNK)]
@@ -263,15 +313,38 @@ def prescreen(sents: list[str], cands: list[tuple[int, str]]) -> list[tuple[int,
     return [(i, c) for i, xs in best.items() for _, c in sorted(xs, key=lambda x: x[0])[:PRESCREEN_KEEP]]
 
 
-def sweep_once(text: str, cur: dict | None = None) -> dict:
-    """One parallel sweep: the LLM writes rewrites of every sentence (calls side by side), the detector checks every
-    single-sentence swap at once (score_many), then the engine keeps the best mix of the swaps that helped.
-    With no helpful swap, one whole-text rewrite is tried as a push."""
+SWEEP_SENTENCES = int(os.environ.get("LITMUS_HZ_SWEEP_SENTENCES", "16"))  # sentences one sweep rewrites, whole text
+SWEEP_PART_WORDS = int(os.environ.get("LITMUS_HZ_SWEEP_PART_WORDS", "300"))  # a sweep scores windows of about this size
+STEP_SECONDS = float(os.environ.get("LITMUS_HZ_STEP_SECONDS", "150"))  # one sweep request answers within about this
+
+
+def pick_sentences(sents: list[str], idx: list[int], cap: int) -> list[int]:
+    """On a long text, keep the `cap` sentences that read most like AI alone (a short model pass), in text order.
+    The next sweep picks again, so the sentences left out now get their turn once the worst ones are fixed."""
+    if cap <= 0 or len(idx) <= cap:
+        return idx
+    logits = [float(x) for x in backend.score_logits([sents[i].strip() for i in idx])]
+    top = sorted(range(len(idx)), key=lambda k: -logits[k])[:cap]
+    return sorted(idx[k] for k in top)
+
+
+def sweep_once(text: str, cur: dict | None = None, deadline: float | None = None, cap: int = SWEEP_SENTENCES) -> dict:
+    """One parallel sweep: the LLM writes rewrites of the most AI-like sentences (calls side by side), the detector
+    checks every single-sentence swap at once (score_many), then the engine keeps the best mix of the swaps that helped.
+    With no helpful swap, one whole-text rewrite is tried as a push. With a deadline, slow LLM calls are dropped."""
+    t_start = time.time()
     sents = split_sentences(text)
     cur = cur or quick_score(text)
-    idx = [i for i, s in enumerate(sents) if words(s) >= 5]
+    t_cur = time.time()
+    nothing = {"text": text, "changed": False, "swaps": 0, "pushed": False, "after": cur, "passes": 0, "calls": 0}
+    if deadline is not None and time.time() > deadline - 30:
+        return nothing
+    idx = pick_sentences(sents, [i for i, s in enumerate(sents) if words(s) >= 5], cap)
     groups = [idx[k:k + BATCH] for k in range(0, len(idx), BATCH)]
-    got = _parallel([lambda g=g: alternatives(text, [sents[i] for i in g]) for g in groups])
+    wait_s = None if deadline is None else deadline - time.time()
+    t_pick = time.time()
+    got = _parallel([lambda g=g: alternatives(text, [sents[i] for i in g]) for g in groups], timeout=wait_s)
+    t_llm = time.time()
     calls, cands = len(groups), []
     for g, res in zip(groups, got):
         if isinstance(res, Exception):
@@ -281,14 +354,27 @@ def sweep_once(text: str, cur: dict | None = None) -> dict:
             for alt in alts:
                 cands.append((i, alt + tail))
     swap = lambda reps: "".join(reps.get(k, s) for k, s in enumerate(sents))
+    if deadline is not None and time.time() > deadline - 10:
+        cands = []
     cands = prescreen(sents, cands)
-    scores = score_many([swap({i: c}) for i, c in cands])
+    t_pre = time.time()
+    texts_c, scores = [swap({i: c}) for i, c in cands], []
+    for k in range(0, len(texts_c), 4):  # in batches, so a slow detector stops at the deadline with what it has
+        if deadline is not None and time.time() > deadline:
+            break
+        scores += score_many(texts_c[k:k + 4])
+    cands = cands[:len(scores)]
+    print(f"hz sweep words={words(text)} sents={len(sents)} picked={len(idx)} llm_ok={sum(not isinstance(g, Exception) for g in got)}/{len(got)} "
+          f"cands={len(cands)} cur={t_cur - t_start:.1f}s pick={t_pick - t_cur:.1f}s llm={t_llm - t_pick:.1f}s "
+          f"prescreen={t_pre - t_llm:.1f}s score={time.time() - t_pre:.1f}s", flush=True)
     passes = len(cands)
     best_by: dict[int, tuple[str, dict]] = {}
     for (i, c), sc in zip(cands, scores):
         if better(sc, cur) and (i not in best_by or better(sc, best_by[i][1])):
             best_by[i] = (c, sc)
     if not best_by:
+        if deadline is not None and deadline - time.time() < 45:
+            return {"text": text, "changed": False, "swaps": 0, "pushed": False, "after": cur, "passes": passes, "calls": calls}
         try:
             push = rewrite(text, "voice", temperature=1.0); calls += 1
         except Exception:
@@ -438,37 +524,40 @@ def review_loop(text: str, max_rounds: int = MAX_ROUNDS) -> dict:
 STEPS = ("styles", "sweep", "review", "scan")
 
 
-def _by_parts(text: str, fn) -> list:
-    """Run fn on each part of at least MIN_PART_WORDS words, side by side; short parts stay as they are."""
-    parts = parts_of(text)
-    todo = [k for k, p in enumerate(parts) if words(p) >= MIN_PART_WORDS]
-    res = _parallel([lambda k=k: fn(parts[k]) for k in todo])
-    out = list(parts)
+def _by_parts(text: str, fn, timeout: float | None = None, size: int = PART_WORDS) -> list:
+    """Run fn(part, number of parts) on each part of at least MIN_PART_WORDS words, side by side; short parts stay."""
+    parts = split_parts(text, size)
+    todo = [k for k, (b, _) in enumerate(parts) if words(b) >= MIN_PART_WORDS]
+    res = _parallel([lambda k=k: fn(parts[k][0], len(todo)) for k in todo], timeout=timeout)
+    out = [b for b, _ in parts]
     errors = [r for r in res if isinstance(r, Exception)]
-    if res and len(errors) == len(res):
-        raise errors[0]
-    return out, todo, res
+    if res and len(errors) == len(res) and not all(isinstance(e, TimeoutError) for e in errors):
+        raise errors[0]  # a part out of time stays as it is (no change); any other failure of every part is an error
+    return out, todo, res, parts
 
 
 def run_step(original: str, text: str, step: str, round_no: int = 1) -> dict:
     t0 = time.time()
     base = {"step": step, "round": round_no}
     if step == "styles":
-        out, todo, res = _by_parts(text, lambda p: humanize_part(p, second_pass=False))
+        out, todo, res, parts = _by_parts(text, lambda p, n: humanize_part(p, second_pass=False))
         for k, r in zip(todo, res):
             if not isinstance(r, Exception):
                 out[k] = r["text"]
-        new = "\n\n".join(out)
+        new = join_parts(parts, out)
         changed = new.strip() != text.strip()
         return {**base, "text": new if changed else text, "changed": changed,
                 "ai_probability": round(quick_score(new)["p"], 4), "seconds": round(time.time() - t0, 2)}
     if step == "sweep":
-        out, todo, res = _by_parts(text, sweep_once)
+        deadline = t0 + STEP_SECONDS
+        out, todo, res, parts = _by_parts(
+            text, lambda p, n: sweep_once(p, deadline=deadline - 40, cap=max(4, SWEEP_SENTENCES // max(1, n))),
+            timeout=STEP_SECONDS, size=SWEEP_PART_WORDS)
         swaps = 0
         for k, r in zip(todo, res):
             if not isinstance(r, Exception) and r["changed"]:
                 out[k] = r["text"]; swaps += max(1, r["swaps"])
-        new = "\n\n".join(out)
+        new = join_parts(parts, out)
         changed = swaps > 0
         return {**base, "text": new if changed else text, "changed": changed, "swaps": swaps,
                 "ai_probability": round(quick_score(new if changed else text)["p"], 4), "seconds": round(time.time() - t0, 2)}
