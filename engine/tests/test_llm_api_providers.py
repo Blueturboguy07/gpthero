@@ -102,7 +102,7 @@ def test_auto_backend_picks_the_provider_with_a_key(monkeypatch):
     assert lp.backend() == "ollama"
     monkeypatch.setenv("COMMAND_CODE_API_KEY", KEY)
     assert lp.backend() == "commandcode"
-    assert lp.default_model() == "deepseek/deepseek-v4.1-flash"
+    assert lp.default_model() == "deepseek/deepseek-v4.1-flash-fast"
 
 
 def test_commandcode_plain_chat(use):
@@ -115,9 +115,9 @@ def test_commandcode_plain_chat(use):
     assert req["headers"]["authorization"] == "Bearer " + KEY
     assert req["headers"]["commandcode-session-id"]
     b = req["body"]
-    assert b["model"] == "deepseek/deepseek-v4.1-flash"  # the Ollama name maps to the default
+    assert b["model"] == "deepseek/deepseek-v4.1-flash-fast"  # the Ollama name maps to the default
     assert b["temperature"] == 0.3 and b["max_tokens"] == 50 + 16384 and "num_ctx" not in b
-    assert llm.served_model("qwen2.5:7b") == "deepseek/deepseek-v4.1-flash"
+    assert llm.served_model("qwen2.5:7b") == "deepseek/deepseek-v4.1-flash-fast"
 
 
 def test_single_model_guard_and_override(use, monkeypatch):
@@ -133,7 +133,7 @@ def test_single_model_guard_and_override(use, monkeypatch):
 
 
 def test_json_schema_with_fallback_and_fences(use):
-    llm = use("commandcode")
+    llm = use("openrouter")
     STATE.update(refuse_schema=True, reply='```json\n{"score": 7}\n```')
     r = llm.chat([{"role": "user", "content": "Rate"}], json_schema=SCHEMA)
     assert r.data == {"score": 7}
@@ -203,4 +203,4 @@ def test_errors_never_leak_the_key(use):
 
 def test_status_ok(use):
     st = use("commandcode").status()
-    assert st["ok"] is True and st["default_model"] == "deepseek/deepseek-v4.1-flash" and st["provider"] == "Command Code"
+    assert st["ok"] is True and st["default_model"] == "deepseek/deepseek-v4.1-flash-fast" and st["provider"] == "Command Code"

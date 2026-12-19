@@ -19,8 +19,8 @@ With the API backends the text of a request is sent to that provider.
 Environment (also read from engine/.env; a variable that is already set wins):
     LITMUS_LLM_BACKEND  one of the names above. Default: publik when hosted; else the first API backend
                         that has a key (commandcode, openrouter, openai, anthropic, gemini); else ollama.
-    LITMUS_LLM_MODEL    default model of the backend (ollama: qwen2.5:7b; commandcode and openrouter:
-                        deepseek/deepseek-v4.1-flash; see API_PROVIDERS for the others)
+    LITMUS_LLM_MODEL    default model of the backend (ollama: qwen2.5:7b; commandcode: deepseek/deepseek-v4.1-flash-fast;
+                        openrouter: deepseek/deepseek-v4.1-flash; see API_PROVIDERS for the others)
     LITMUS_LLM_API_KEY  key for the API backend in use (instead of the provider's own variable)
     LITMUS_LLM_API_BASE base URL for the API backend in use (instead of the provider's default)
     LITMUS_LLM_THINKING_TOKENS  extra output tokens for thinking models on the API backends (default 16384)
@@ -118,7 +118,9 @@ PUBLIK_TIERS = ("publik-fast", "publik-balanced", "publik-smart")
 # "anthropic" Messages). Model ids checked against the providers' model lists on 2026-12-19.
 API_PROVIDERS: dict[str, dict[str, Any]] = {
     "commandcode": {"label": "Command Code", "kind": "openai", "base": "https://api.commandcode.ai/provider/v1",
-                    "keys": ("COMMANDCODE_API_KEY", "COMMAND_CODE_API_KEY", "CMD_API_KEY"), "model": "deepseek/deepseek-v4.1-flash"},
+                    "keys": ("COMMANDCODE_API_KEY", "COMMAND_CODE_API_KEY", "CMD_API_KEY"),
+                    # the same model on faster serving: about 4x quicker answers at the same price (2026-12-20)
+                    "model": "deepseek/deepseek-v4.1-flash-fast"},
     "openrouter": {"label": "OpenRouter", "kind": "openai", "base": "https://openrouter.ai/api/v1",
                    "keys": ("OPENROUTER_API_KEY",), "model": "deepseek/deepseek-v4.1-flash"},
     "openai": {"label": "OpenAI", "kind": "openai", "base": "https://api.openai.com/v1",

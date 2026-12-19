@@ -63,7 +63,7 @@ in `engine/.env` (setup.bat writes it):
 
 | `LITMUS_LLM_BACKEND` | Key variable | Default model |
 |---|---|---|
-| `commandcode` | `COMMANDCODE_API_KEY` (or `COMMAND_CODE_API_KEY`, `CMD_API_KEY`) | `deepseek/deepseek-v4.1-flash` |
+| `commandcode` | `COMMANDCODE_API_KEY` (or `COMMAND_CODE_API_KEY`, `CMD_API_KEY`) | `deepseek/deepseek-v4.1-flash-fast` |
 | `openrouter` | `OPENROUTER_API_KEY` | `deepseek/deepseek-v4.1-flash` |
 | `openai` | `OPENAI_API_KEY` | `gpt-5.4-mini` |
 | `gemini` | `GEMINI_API_KEY` (or `GOOGLE_API_KEY`) | `gemini-3.8-flash` |
