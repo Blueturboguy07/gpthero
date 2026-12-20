@@ -325,8 +325,25 @@ def _publik_body(messages, model, stream, options) -> dict:
     if isinstance(opts.get("top_p"), (int, float)):
         body["top_p"] = opts["top_p"]
     if isinstance(opts.get("num_predict"), int) and opts["num_predict"] > 0:
-        body["max_tokens"] = opts["num_predict"]
+        body["max_tokens"] = opts["num_predict"] + reasoning_headroom()
     return body
+
+
+def reasoning_headroom() -> int:
+    """Tokens added to every publik output cap for the model's hidden thinking.
+
+    The publik tiers can serve a reasoning model (publik-fast was z-ai/glm-5.3-flash
+    on 2026-12-20). Its thinking counts against max_tokens: 300 to 1,100 tokens of
+    thinking used up the review's 1,400-token cap, the JSON was cut off, and the
+    person saw llm_bad_json (bug report 2026-12-20). The caps in the features were
+    set for Ollama, which does not think, so the headroom goes on top of each one.
+    Thinking ran up to 3,700 tokens in production, hence 4,096. A model stops when its
+    answer is done, so the headroom costs nothing unless used.
+    """
+    try:
+        return max(0, int(os.environ.get("LITMUS_PUBLIK_REASONING_HEADROOM", "4096")))
+    except ValueError:
+        return 4096
 
 
 class _Refused(Exception):
@@ -494,13 +511,22 @@ def _publik_chat(messages, model, json_schema, stream, timeout, options):
         try:
             result.data = json.loads(content)
         except ValueError:
+            if result.done_reason == "length" and not options_retried(options):
+                # Cut off at the cap: ask once more with twice the room before giving up.
+                more = dict(options or {}, num_predict=2 * int((options or {}).get("num_predict") or 1400),
+                            _retried_for_length=True)
+                return _publik_chat(messages, model, json_schema, stream, timeout, more)
             raise LLMError("llm_bad_json", "The language model did not return valid JSON.", 502,
-                           {"content": content[:500]}) from None
+                           {"content": content[:500], "finish_reason": result.done_reason}) from None
         errs = _schema_errors(result.data, json_schema) if isinstance(json_schema, dict) else []
         if errs:
             raise LLMError("llm_bad_json", "The language model returned JSON that does not match the schema.", 502,
                            {"errors": errs[:10]})
     return result
+
+
+def options_retried(options) -> bool:
+    return bool((options or {}).get("_retried_for_length"))
 
 
 def _publik_json(body: dict, key: str, timeout: float) -> dict:

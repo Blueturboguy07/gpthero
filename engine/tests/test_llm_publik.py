@@ -70,7 +70,7 @@ def test_plain(publik):
     assert r.content == mock_publik.CHAT_TEXT
     assert r.prompt_tokens == 20 and r.output_tokens == 9
     req, auth = last_chat()
-    assert req["model"] == "publik-fast" and req["stream"] is False and req["max_tokens"] == 40
+    assert req["model"] == "publik-fast" and req["stream"] is False and req["max_tokens"] == 40 + 4096
     assert auth == "pk_test_"
 
 
@@ -237,3 +237,25 @@ def test_info_reports_the_publik_backend(app_client):
     assert llm["backend"] == "publik" and llm["ok"] is True and llm["default_model"] == "publik-fast"
     r = app_client.get("/v1/writing-studio/info")
     assert r.json()["llm"]["ok"] is False
+
+
+def test_reasoning_headroom_goes_on_every_cap(publik, monkeypatch):
+    publik.chat([{"role": "user", "content": "hi"}], options={"num_predict": 1400})
+    assert last_chat()[0]["max_tokens"] == 1400 + 4096
+    monkeypatch.setenv("LITMUS_PUBLIK_REASONING_HEADROOM", "0")
+    publik.chat([{"role": "user", "content": "hi"}], options={"num_predict": 1400})
+    assert last_chat()[0]["max_tokens"] == 1400
+
+
+def test_json_cut_off_at_the_cap_is_asked_again_with_more_room(publik):
+    mode(truncate=1)
+    r = publik.chat([{"role": "user", "content": "rate"}], json_schema=SCHEMA, options={"num_predict": 1400})
+    assert set(r.data) == {"score", "why"}
+    assert last_chat()[0]["max_tokens"] == 2800 + 4096
+
+
+def test_json_cut_off_twice_is_llm_bad_json(publik):
+    mode(truncate=2)
+    with pytest.raises(publik.LLMError) as e:
+        publik.chat([{"role": "user", "content": "rate"}], json_schema=SCHEMA, options={"num_predict": 1400})
+    assert e.value.code == "llm_bad_json"

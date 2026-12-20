@@ -306,6 +306,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 content = CHAT_TEXT
             model = body.get("model") or "publik-fast"
+            finish = "stop"
+            if STATE["mode"].get("truncate", 0) > 0 and not body.get("stream"):
+                # A reasoning model that spent the cap on thinking: the JSON is cut off.
+                STATE["mode"]["truncate"] -= 1
+                content, finish = content[: max(1, len(content) // 2)], "length"
             if body.get("stream"):
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream")
@@ -324,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             return self._send(200, {"id": "chatcmpl-mock", "object": "chat.completion", "model": model,
                                     "choices": [{"index": 0, "message": {"role": "assistant", "content": content},
-                                                 "finish_reason": "stop"}],
+                                                 "finish_reason": finish}],
                                     "usage": {"prompt_tokens": 20, "completion_tokens": 9, "total_tokens": 29}})
         if path == "/__test/claim":
             with LOCK:
