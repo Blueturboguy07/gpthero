@@ -1,0 +1,45 @@
+FROM python:3.12-slim
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN pip install --no-cache-dir uv
+
+WORKDIR /app
+
+COPY requirements.txt /app/requirements.txt
+COPY features/site-interactive/requirements.txt /app/features/site-interactive/requirements.txt
+COPY features/source-check/requirements.txt /app/features/source-check/requirements.txt
+COPY features/writing-studio/requirements.txt /app/features/writing-studio/requirements.txt
+
+RUN uv pip install --system --no-cache --index-url https://download.pytorch.org/whl/cpu torch==2.15.0 \
+    && grep -v '^torch==' /app/requirements.txt > /tmp/requirements-notorch.txt \
+    && uv pip install --system --no-cache \
+        -r /tmp/requirements-notorch.txt \
+        -r /app/features/site-interactive/requirements.txt \
+        -r /app/features/source-check/requirements.txt \
+        -r /app/features/writing-studio/requirements.txt \
+        onnx onnxruntime \
+    && rm -f /tmp/requirements-notorch.txt
+
+COPY . /app
+RUN sed -i 's/\r$//' /app/docker-entrypoint.sh && chmod +x /app/docker-entrypoint.sh \
+    && mkdir -p /app/models/onnx /app/data
+
+ENV PYTHONUNBUFFERED=1 \
+    TOKENIZERS_PARALLELISM=false \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    LITMUS_BACKEND=onnx \
+    LITMUS_MODEL_CACHE=/app/models \
+    LITMUS_ONNX_DIR=/app/models/onnx \
+    LITMUS_DATA_DIR=/app/data \
+    LITMUS_ONNX_SPIN=1 \
+    LITMUS_PRELOAD=1
+
+EXPOSE 8787
+
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=30 \
+    CMD curl -fsS http://127.0.0.1:8787/v1/health || exit 1
+
+ENTRYPOINT ["/app/docker-entrypoint.sh"]

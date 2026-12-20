@@ -1,0 +1,43 @@
+services:
+  engine:
+    build:
+      context: ./engine
+      dockerfile: Dockerfile.selfhost
+    restart: unless-stopped
+    ports:
+      - "${GPTHERO_ENGINE_PORT:-8787}:8787"
+    environment:
+      - LITMUS_BACKEND=onnx
+      - LITMUS_MODEL_CACHE=/app/models
+      - LITMUS_ONNX_DIR=/app/models/onnx
+      - LITMUS_DATA_DIR=/app/data
+      - LITMUS_ONNX_SPIN=1
+      - LITMUS_ONNX_THREADS=${LITMUS_ONNX_THREADS:-0}
+      - LITMUS_MAX_SENT_WINDOWS=${LITMUS_MAX_SENT_WINDOWS:-40}
+      - LITMUS_PRELOAD=1
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY:-}
+      - LITMUS_LLM_BACKEND=${LITMUS_LLM_BACKEND:-}
+      - LITMUS_LLM_API_KEY=${LITMUS_LLM_API_KEY:-}
+      - LITMUS_LLM_URL=${LITMUS_LLM_URL:-}
+      - LITMUS_LLM_MODEL=${LITMUS_LLM_MODEL:-}
+    volumes:
+      - gpthero_models:/app/models
+      - gpthero_data:/app/data
+
+  web:
+    build: ./web
+    restart: unless-stopped
+    depends_on:
+      engine:
+        condition: service_healthy
+    ports:
+      - "${GPTHERO_PORT:-3100}:3100"
+    environment:
+      - LITMUS_ENGINE_URL=http://engine:8787
+      - LITMUS_DASHBOARD_DIR=/app/data/dashboard
+    volumes:
+      - gpthero_data:/app/data
+
+volumes:
+  gpthero_models:
+  gpthero_data:

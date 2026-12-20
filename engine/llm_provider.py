@@ -55,6 +55,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Iterator
 
 try:  # inside the engine: reuse its error type so the global handler formats the response
@@ -72,6 +73,10 @@ FAST_MODEL = "qwen2.5:3b"
 DEFAULT_PUBLIK_API = "https://publikhq.com/api/v1"
 DEFAULT_PUBLIK_MODEL = "publik-fast"
 PUBLIK_TIERS = ("publik-fast", "publik-balanced", "publik-smart")
+DEFAULT_DEEPSEEK_API = "https://api.deepseek.com/v1"
+DEFAULT_DEEPSEEK_MODEL = "deepseek-chat"
+DEFAULT_OPENAI_API = "https://api.openai.com/v1"
+DEFAULT_OPENAI_MODEL = "gpt-4o-mini"
 
 # The publik key of the request that is running now (set by the middleware in main.py).
 _REQUEST_KEY: contextvars.ContextVar[str | None] = contextvars.ContextVar("litmus_publik_key", default=None)
@@ -100,18 +105,146 @@ def _hosted() -> bool:
         return os.environ.get("LITMUS_HOSTED", "") == "1" or bool(os.environ.get("VERCEL"))
 
 
+def settings_path() -> Path:
+    try:
+        from litmus_engine import config
+        return config.data_path(config.DATA_DIR / "llm_settings.json", "settings")
+    except Exception:  # pragma: no cover - module used outside the engine
+        return Path(__file__).resolve().parent / "data" / "llm_settings.json"
+
+
+def _load_saved_settings() -> dict[str, Any]:
+    if _hosted():
+        return {}
+    p = settings_path()
+    try:
+        if not p.exists():
+            return {}
+        data = json.loads(p.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _mask_key(key: str | None) -> str:
+    if not key:
+        return ""
+    if len(key) >= 8:
+        return "••••" + key[-4:]
+    return "••••"
+
+
+def save_settings(
+    backend: str | None = None,
+    api_key: str | None = None,
+    clear_api_key: bool = False,
+    base_url: str | None = None,
+    model: str | None = None,
+) -> dict[str, Any]:
+    """Persist user-configured LLM settings atomically (local/Docker mode only)."""
+    p = settings_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    current = _load_saved_settings()
+    if backend is not None:
+        b = backend.strip().lower()
+        if b not in ("ollama", "deepseek", "openai"):
+            raise LLMError("invalid_request", "backend must be 'ollama', 'deepseek', or 'openai'.", 400)
+        current["backend"] = b
+    if clear_api_key:
+        current.pop("api_key", None)
+    elif api_key is not None:
+        cleaned = api_key.strip()
+        if cleaned:
+            current["api_key"] = cleaned
+    if base_url is not None:
+        cleaned_url = base_url.strip().rstrip("/")
+        if cleaned_url:
+            current["base_url"] = cleaned_url
+        else:
+            current.pop("base_url", None)
+    if model is not None:
+        cleaned_model = model.strip()
+        if cleaned_model:
+            current["model"] = cleaned_model
+        else:
+            current.pop("model", None)
+
+    tmp = p.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, p)
+    return get_public_settings()
+
+
 def backend() -> str:
-    """"publik" or "ollama" (read at each call, so a test can change it)."""
+    """"publik", "deepseek", "openai" or "ollama" (read at each call, so a test or settings change applies immediately)."""
+    if _hosted():
+        b = os.environ.get("LITMUS_LLM_BACKEND", "").strip().lower()
+        return b if b in ("publik", "ollama", "deepseek", "openai") else "publik"
+    saved = _load_saved_settings()
+    sb = str(saved.get("backend") or "").strip().lower()
+    if sb in ("ollama", "deepseek", "openai"):
+        return sb
     b = os.environ.get("LITMUS_LLM_BACKEND", "").strip().lower()
-    if b in ("publik", "ollama"):
+    if b in ("publik", "ollama", "deepseek", "openai"):
         return b
-    return "publik" if _hosted() else "ollama"
+    if (os.environ.get("DEEPSEEK_API_KEY") or "").strip():
+        return "deepseek"
+    if (os.environ.get("LITMUS_LLM_API_KEY") or "").strip():
+        return "openai"
+    return "ollama"
+
+
+def openai_api_key() -> str | None:
+    """API key for DeepSeek or OpenAI-compatible backend. Never log or expose it."""
+    saved = _load_saved_settings()
+    saved_key = str(saved.get("api_key") or "").strip()
+    if saved_key:
+        return saved_key
+    key = (os.environ.get("LITMUS_LLM_API_KEY") or os.environ.get("DEEPSEEK_API_KEY") or "").strip()
+    return key or None
+
+
+def openai_base() -> str:
+    saved = _load_saved_settings()
+    saved_url = str(saved.get("base_url") or "").strip()
+    if saved_url:
+        return saved_url.rstrip("/")
+    env_url = os.environ.get("LITMUS_LLM_URL", "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    return (DEFAULT_DEEPSEEK_API if backend() == "deepseek" else DEFAULT_OPENAI_API).rstrip("/")
+
+
+def openai_model(model: str | None = None) -> str:
+    """Model name for DeepSeek/OpenAI backend. Ollama names (e.g. qwen2.5:7b) map to saved/env model or default."""
+    saved = _load_saved_settings()
+    saved_model = str(saved.get("model") or "").strip()
+    if saved_model:
+        return saved_model
+    env_model = os.environ.get("LITMUS_LLM_MODEL", "").strip()
+    if env_model:
+        return env_model
+    if model and ":" not in model and not model.startswith("publik-"):
+        if not (backend() == "deepseek" and "/" in model):
+            return model
+    return DEFAULT_DEEPSEEK_MODEL if backend() == "deepseek" else DEFAULT_OPENAI_MODEL
 
 
 def base_url() -> str:
-    if backend() == "publik":
+    b = backend()
+    if b == "publik":
         return publik_base()
-    return os.environ.get("LITMUS_LLM_URL", DEFAULT_URL).rstrip("/")
+    if b in ("deepseek", "openai"):
+        return openai_base()
+    saved = _load_saved_settings()
+    saved_url = str(saved.get("base_url") or "").strip()
+    if saved_url:
+        return saved_url.rstrip("/")
+    return (os.environ.get("LITMUS_LLM_URL") or "").strip().rstrip("/") or DEFAULT_URL
 
 
 def publik_base() -> str:
@@ -128,15 +261,38 @@ def publik_model(model: str | None = None) -> str:
 
 
 def default_model() -> str:
-    if backend() == "publik":
+    b = backend()
+    if b == "publik":
         return publik_model()
-    return os.environ.get("LITMUS_LLM_MODEL", DEFAULT_MODEL)
+    if b in ("deepseek", "openai"):
+        return openai_model()
+    saved = _load_saved_settings()
+    saved_model = str(saved.get("model") or "").strip()
+    if saved_model:
+        return saved_model
+    return (os.environ.get("LITMUS_LLM_MODEL") or "").strip() or DEFAULT_MODEL
+
+
+def get_public_settings() -> dict[str, Any]:
+    """Return safe (masked) LLM settings plus current provider status."""
+    key = openai_api_key()
+    return {
+        "backend": backend(),
+        "base_url": base_url(),
+        "model": default_model(),
+        "has_api_key": bool(key),
+        "api_key_masked": _mask_key(key),
+        "status": status(),
+    }
 
 
 def served_model(model: str | None = None) -> str:
-    """The model name a result reports: the publik tier in the hosted version, else the local model that was asked for."""
-    if backend() == "publik":
+    """The model name a result reports."""
+    b = backend()
+    if b == "publik":
         return publik_model(model)
+    if b in ("deepseek", "openai"):
+        return openai_model(model)
     return model or default_model()
 
 
@@ -176,7 +332,7 @@ def _unavailable(url: str, why: str) -> LLMError:
 
 
 def _post(path: str, body: dict, timeout: float):
-    url = os.environ.get("LITMUS_LLM_URL", DEFAULT_URL).rstrip("/")
+    url = base_url()
     req = urllib.request.Request(
         url + path,
         data=json.dumps(body).encode("utf-8"),
@@ -250,8 +406,11 @@ def chat(
     options      Ollama options, e.g. {"temperature": 0.2, "num_ctx": 8192, "num_predict": 512}
     keep_alive   how long Ollama keeps the model in memory, e.g. "10m" (Ollama only)
     """
-    if backend() == "publik":
+    b = backend()
+    if b == "publik":
         return _publik_chat(messages, model, json_schema, stream, timeout, options)
+    if b in ("deepseek", "openai"):
+        return _openai_chat(messages, model, json_schema, stream, timeout, options)
     body = _body(messages, model, json_schema, stream, options, keep_alive)
     if stream:
         return _stream(body, timeout)
@@ -362,9 +521,10 @@ def _publik_error(status: int, raw: bytes, key: str | None) -> Exception:
                     {"status": status})
 
 
-def _publik_open(body: dict, key: str, timeout: float):
+def _publik_open(body: dict, key: str, timeout: float, api_base: str | None = None, is_publik: bool = True):
+    target_base = (api_base or publik_base()).rstrip("/")
     req = urllib.request.Request(
-        publik_base() + "/chat/completions",
+        target_base + "/chat/completions",
         data=json.dumps(body).encode("utf-8"),
         headers={
             "Content-Type": "application/json",
@@ -378,17 +538,113 @@ def _publik_open(body: dict, key: str, timeout: float):
     except urllib.error.HTTPError as e:
         raw = e.read()
         e.close()
-        raise _publik_error(e.code, raw, key) from None
+        if is_publik:
+            raise _publik_error(e.code, raw, key) from None
+        raise _openai_error(e.code, raw, key) from None
     except urllib.error.URLError as e:
         if isinstance(e.reason, (socket.timeout, TimeoutError)):
             raise LLMError("llm_timeout", f"The language model did not answer within {timeout:.0f} s.", 504) from None
         raise LLMError("llm_unavailable", "The language model service does not answer. Check the connection.", 503,
-                       {"url": publik_base()}) from None
+                       {"url": target_base}) from None
     except (socket.timeout, TimeoutError):
         raise LLMError("llm_timeout", f"The language model did not answer within {timeout:.0f} s.", 504) from None
     except (ConnectionError, OSError):
         raise LLMError("llm_unavailable", "The language model service does not answer. Check the connection.", 503,
-                       {"url": publik_base()}) from None
+                       {"url": target_base}) from None
+
+
+def _openai_error(status: int, raw: bytes, key: str | None) -> Exception:
+    try:
+        err = (json.loads(raw.decode("utf-8", "replace")) or {}).get("error") or {}
+        if not isinstance(err, dict):
+            err = {"message": str(err)}
+    except ValueError:
+        err = {}
+    msg = _scrub(err.get("message"), key)
+    if status in (401, 403):
+        return LLMError("llm_error", msg or "The API key was rejected by the language model provider.", 401,
+                        {"status": status})
+    if status in (408, 429):
+        return LLMError("llm_unavailable", msg or "The language model service is busy. Try again in a minute.", 503,
+                        {"status": status})
+    if status >= 500:
+        return LLMError("llm_unavailable", msg or "The language model service did not answer. Try again later.", 503,
+                        {"status": status})
+    if status == 400:
+        return _Refused(msg or "The request was refused.")
+    return LLMError("llm_error", f"The language model service answered with HTTP {status}. {msg}".strip(), 502,
+                    {"status": status})
+
+
+def _openai_chat(messages, model, json_schema, stream, timeout, options):
+    key = openai_api_key()
+    b = backend()
+    if not key:
+        hint = "Set DEEPSEEK_API_KEY (or LITMUS_LLM_API_KEY)." if b == "deepseek" else "Set LITMUS_LLM_API_KEY."
+        raise LLMError("llm_unavailable", f"No API key configured for the {b} backend. {hint}", 503)
+    body = _publik_body(messages, model, stream, options)
+    body["model"] = openai_model(model)
+    if b == "deepseek" and isinstance(body.get("max_tokens"), int) and body["max_tokens"] > 8192:
+        body["max_tokens"] = 8192
+    if json_schema is not None and "temperature" not in body:
+        body["temperature"] = 0
+    api_base = openai_base()
+    if stream:
+        return _publik_stream(body, key, json_schema, timeout, api_base=api_base, is_publik=False)
+    t0 = time.monotonic()
+    raw = None
+    # DeepSeek requires json_object + schema instructions rather than json_schema response_format.
+    if json_schema is not None:
+        if b == "deepseek":
+            fallback = dict(body, messages=_with_system(messages, _json_instruction(json_schema)),
+                            response_format={"type": "json_object"})
+            try:
+                raw = _publik_json(fallback, key, timeout, api_base=api_base, is_publik=False)
+            except _Refused as e:
+                raise LLMError("llm_error", f"The language model service refused the request: {e.message}", 502) from None
+        else:
+            try:
+                raw = _publik_json(dict(body, response_format=_response_format(json_schema)), key, timeout,
+                                   api_base=api_base, is_publik=False)
+            except _Refused:
+                if not isinstance(json_schema, dict):
+                    raise LLMError("llm_error", "The language model service refused the JSON request.", 502) from None
+                raw = None
+            if raw is None:
+                fallback = dict(body, messages=_with_system(messages, _json_instruction(json_schema)),
+                                response_format={"type": "json_object"})
+                try:
+                    raw = _publik_json(fallback, key, timeout, api_base=api_base, is_publik=False)
+                except _Refused as e:
+                    raise LLMError("llm_error", f"The language model service refused the request: {e.message}", 502) from None
+    else:
+        try:
+            raw = _publik_json(body, key, timeout, api_base=api_base, is_publik=False)
+        except _Refused as e:
+            raise LLMError("llm_error", f"The language model service refused the request: {e.message}", 502) from None
+    choice = (raw.get("choices") or [{}])[0] or {}
+    content = ((choice.get("message") or {}).get("content")) or ""
+    usage = raw.get("usage") or {}
+    result = ChatResult(
+        content=content,
+        model=raw.get("model") or body["model"],
+        done_reason=choice.get("finish_reason"),
+        prompt_tokens=usage.get("prompt_tokens"),
+        output_tokens=usage.get("completion_tokens"),
+        duration_ms=int((time.monotonic() - t0) * 1000),
+        raw=raw,
+    )
+    if json_schema is not None:
+        try:
+            result.data = json.loads(content)
+        except ValueError:
+            raise LLMError("llm_bad_json", "The language model did not return valid JSON.", 502,
+                           {"content": content[:500]}) from None
+        errs = _schema_errors(result.data, json_schema) if isinstance(json_schema, dict) else []
+        if errs:
+            raise LLMError("llm_bad_json", "The language model returned JSON that does not match the schema.", 502,
+                           {"errors": errs[:10]})
+    return result
 
 
 def _json_instruction(schema: dict | str) -> str:
@@ -503,8 +759,8 @@ def _publik_chat(messages, model, json_schema, stream, timeout, options):
     return result
 
 
-def _publik_json(body: dict, key: str, timeout: float) -> dict:
-    with _publik_open(body, key, timeout) as resp:
+def _publik_json(body: dict, key: str, timeout: float, api_base: str | None = None, is_publik: bool = True) -> dict:
+    with _publik_open(body, key, timeout, api_base=api_base, is_publik=is_publik) as resp:
         text = resp.read().decode("utf-8", "replace")
     try:
         data = json.loads(text)
@@ -515,14 +771,21 @@ def _publik_json(body: dict, key: str, timeout: float) -> dict:
     return data
 
 
-def _publik_stream(body: dict, key: str | None, json_schema, timeout: float) -> Iterator[str]:
+def _publik_stream(
+    body: dict,
+    key: str | None,
+    json_schema,
+    timeout: float,
+    api_base: str | None = None,
+    is_publik: bool = True,
+) -> Iterator[str]:
     if not key:
         raise LLMError("sign_in_required", _SIGN_IN, 401)
     if json_schema is not None:
         body = dict(body, messages=_with_system(body["messages"], _json_instruction(json_schema)),
                     response_format={"type": "json_object"})
     try:
-        resp = _publik_open(body, key, timeout)
+        resp = _publik_open(body, key, timeout, api_base=api_base, is_publik=is_publik)
     except _Refused as e:
         raise LLMError("llm_error", f"The language model service refused the request: {e.message}", 502) from None
     try:
@@ -557,9 +820,12 @@ def _publik_stream(body: dict, key: str | None, json_schema, timeout: float) -> 
 
 
 def models(timeout: float = 5.0) -> list[str]:
-    """Names of the installed Ollama models (publik backend: the tier in use). Raises LLMError("llm_unavailable")."""
-    if backend() == "publik":
+    """Names of the installed Ollama models (publik/deepseek/openai: the configured model). Raises LLMError("llm_unavailable")."""
+    b = backend()
+    if b == "publik":
         return [publik_model()]
+    if b in ("deepseek", "openai"):
+        return [openai_model()]
     url = base_url()
     try:
         with urllib.request.urlopen(url + "/api/tags", timeout=timeout) as resp:
@@ -572,14 +838,23 @@ def models(timeout: float = 5.0) -> list[str]:
 def status(timeout: float = 3.0) -> dict:
     """{"ok", "backend", "url", "default_model", "models", "default_model_installed", "error"} - never raises.
 
-    publik backend: no network call. ok = the base URL is set and the current request has a publik key."""
-    if backend() == "publik":
+    publik/deepseek/openai backends: no network call."""
+    b = backend()
+    if b == "publik":
         has_key = bool(request_key())
         out: dict[str, Any] = {"ok": bool(publik_base()) and has_key, "backend": "publik", "url": publik_base(),
                                "default_model": publik_model(), "models": [publik_model()],
                                "default_model_installed": True, "signed_in": has_key}
         if not has_key:
             out["error"] = _SIGN_IN
+        return out
+    if b in ("deepseek", "openai"):
+        has_key = bool(openai_api_key())
+        m = openai_model()
+        out = {"ok": bool(openai_base()) and has_key, "backend": b, "url": openai_base(),
+               "default_model": m, "models": [m], "default_model_installed": True}
+        if not has_key:
+            out["error"] = f"No API key configured for {b}. Set DEEPSEEK_API_KEY or LITMUS_LLM_API_KEY."
         return out
     out = {"ok": False, "backend": "ollama", "url": base_url(), "default_model": default_model()}
     try:

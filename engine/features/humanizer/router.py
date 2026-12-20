@@ -12,6 +12,7 @@ POST /v1/detect for the full result.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
@@ -29,7 +30,7 @@ from litmus_engine.detect import validate  # noqa: E402
 import hz_core  # noqa: E402
 
 router = APIRouter(tags=["humanizer"])
-MAX_WORDS = 3000
+MAX_WORDS = int(os.environ.get("LITMUS_HUMANIZER_MAX_WORDS", "12000"))
 
 
 class HumanizeRequest(BaseModel):

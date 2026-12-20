@@ -222,6 +222,59 @@ def examples():
                          for e in data["examples"]]}
 
 
+class LLMSettingsUpdate(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    backend: str
+    api_key: Optional[str] = None
+    clear_api_key: bool = False
+    base_url: Optional[str] = None
+    model: Optional[str] = None
+
+
+@app.get("/v1/llm/settings")
+def get_llm_settings():
+    if config.HOSTED:
+        return err(403, "hosted_mode", "LLM settings are managed by the host.")
+    return llm_provider.get_public_settings()
+
+
+@app.put("/v1/llm/settings")
+def put_llm_settings(req: LLMSettingsUpdate):
+    if config.HOSTED:
+        return err(403, "hosted_mode", "LLM settings are managed by the host.")
+    b = req.backend.strip().lower()
+    if b not in ("ollama", "deepseek", "openai"):
+        return err(400, "invalid_request", "backend must be 'ollama', 'deepseek', or 'openai'.")
+    return llm_provider.save_settings(
+        backend=b,
+        api_key=req.api_key,
+        clear_api_key=req.clear_api_key,
+        base_url=req.base_url,
+        model=req.model,
+    )
+
+
+@app.post("/v1/llm/test")
+def test_llm_settings():
+    if config.HOSTED:
+        return err(403, "hosted_mode", "LLM settings are managed by the host.")
+    try:
+        r = llm_provider.chat(
+            [{"role": "user", "content": "Reply with OK"}],
+            timeout=25.0,
+            options={"num_predict": 16},
+        )
+        return {
+            "ok": True,
+            "backend": llm_provider.backend(),
+            "model": r.model,
+            "duration_ms": r.duration_ms,
+            "reply": (r.content or "")[:80],
+        }
+    except llm_provider.LLMError as e:
+        return {"ok": False, "code": e.code, "error": e.message}
+
+
 # feature routers last, so they cannot shadow the core routes
 features.include_all(app)
 

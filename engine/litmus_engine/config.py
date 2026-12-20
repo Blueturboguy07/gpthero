@@ -13,6 +13,8 @@ DEVICE = os.environ.get("LITMUS_DEVICE", "auto")
 
 MAX_MODEL_TOKENS = 1024          # Vanguard was trained and benchmarked with at most 1024 tokens
 WINDOW_TOKENS = int(os.environ.get("LITMUS_WINDOW_TOKENS", "1000"))  # content tokens per document window
+# Cap on per-sentence context windows in a single scan (keeps long CPU scans fast; 0 = score every sentence).
+MAX_SENT_WINDOWS = int(os.environ.get("LITMUS_MAX_SENT_WINDOWS", "40"))
 MIN_CHARS = int(os.environ.get("LITMUS_MIN_CHARS", "250"))
 MIN_WORDS = int(os.environ.get("LITMUS_MIN_WORDS", "40"))
 MAX_CHARS = int(os.environ.get("LITMUS_MAX_CHARS", "60000"))

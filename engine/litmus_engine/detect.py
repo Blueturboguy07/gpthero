@@ -11,12 +11,16 @@ Pipeline:
 5. Combiner (combiner.py): the document logit + 9 writing-style counts go through boosted trees, and that score
    gives the document P(AI) and confidence. Sentence scores stay with Vanguard. LITMUS_COMBINER=0 turns it off.
 """
+import logging
+import math
 import os
 import time
 from functools import lru_cache
 
 from . import calibration as cal
 from . import combiner, config, segment, stats
+
+log = logging.getLogger("litmus.detect")
 
 
 class DetectError(Exception):
@@ -110,6 +114,8 @@ def doc_logit(text, sents, ntok, scorer):
 
 def para_logits(text, paras, sents, ntok, scorer):
     """Logit for each paragraph (windows when a paragraph is longer than WINDOW_TOKENS)."""
+    if config.MAX_SENT_WINDOWS > 0 and (len(paras) > config.MAX_SENT_WINDOWS or len(sents) > config.MAX_SENT_WINDOWS):
+        return [None] * len(paras)
     out = []
     reqs = []
     for p in paras:
@@ -149,7 +155,13 @@ def ctx_ranges(sents, k, clip_paragraph):
 
 def ctx_logits(text, sents, k, clip_paragraph, scorer):
     ranges = ctx_ranges(sents, k, clip_paragraph)
-    return scorer.run([_span(text, sents, a, b) for a, b in ranges])
+    cap = config.MAX_SENT_WINDOWS
+    if cap <= 0 or len(sents) <= cap:
+        return scorer.run([_span(text, sents, a, b) for a, b in ranges])
+    step = math.ceil(len(sents) / cap)
+    anchors = list(range(0, len(sents), step))
+    anchor_logits = scorer.run([_span(text, sents, ranges[i][0], ranges[i][1]) for i in anchors])
+    return [anchor_logits[min(i // step, len(anchor_logits) - 1)] for i in range(len(sents))]
 
 
 def loo_logits(text, sents, scorer):
@@ -276,9 +288,14 @@ def detect(text, options=None, backend=None):
             })
     if options.get("stats", True):
         out["stats"] = stats.compute(text, paras, sents)
+    elapsed = round(time.time() - t0, 3)
+    log.info(
+        "detect chars=%d sents=%d paras=%d model_calls=%d seconds=%.3f",
+        len(text), len(sents), len(paras), len(scorer.cache), elapsed,
+    )
     out["meta"] = {
         "model": config.MODEL_REPO, "model_version": model_version(),
-        "sentence_method": method, "seconds": round(time.time() - t0, 3),
+        "sentence_method": method, "seconds": elapsed,
         # model time only (no wait for another scan): the hosted service is billed on this number
         "compute_seconds": round(clock() - c0, 3) if clock else None,
         "backend": config.BACKEND,

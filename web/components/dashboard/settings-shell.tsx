@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { BadgeCheck, BarChart3, ShieldCheck, UserSquare } from "lucide-react";
+import { BadgeCheck, BarChart3, Cpu, ShieldCheck, UserSquare } from "lucide-react";
 import { cn } from "@/lib/cn";
 
 const NAV = [
   { href: "/dashboard/settings/account", label: "Account", icon: UserSquare },
+  { href: "/dashboard/settings/models", label: "Models & API", icon: Cpu },
   { href: "/dashboard/settings/subscription", label: "Free and open source", icon: BadgeCheck },
   { href: "/dashboard/settings/usage", label: "Usage", icon: BarChart3 },
   { href: "/dashboard/settings/privacy", label: "Privacy", icon: ShieldCheck },

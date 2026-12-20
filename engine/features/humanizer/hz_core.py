@@ -462,8 +462,10 @@ EDITOR_SYSTEM = (
 _TAG = lambda tag: re.compile(rf"<{tag}>\s*(.*?)\s*</{tag}>", re.S)
 
 
-def claude_edit(original: str, current: str) -> dict:
-    """The review step: Claude compares the rewrite with the original and makes small repairs for meaning and flow."""
+REVIEW_PART_WORDS = 1200
+
+
+def _claude_edit_part(original: str, current: str) -> dict:
     r = chat([{"role": "system", "content": EDITOR_SYSTEM},
               {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{current}"}],
              model=EDITOR_MODEL, options={"temperature": 0.2, "num_predict": 300 + int(words(current) * 2.5)}, timeout=120)
@@ -474,6 +476,60 @@ def claude_edit(original: str, current: str) -> dict:
     lost = [x.strip("-• ").strip() for x in (l.group(1) if l else "").splitlines()]
     lost = [x for x in lost if x and x.lower().rstrip(".") != "none"]
     return {"text": text, "ok": True, "lost": lost, "model": r.model}
+
+
+def _align_original_chunks(original: str, n: int) -> list[str]:
+    """Split `original` into exactly `n` proportional slices aligned roughly with `n` rewrite parts."""
+    if n <= 1:
+        return [original]
+    sents = split_sentences(original)
+    if len(sents) < n:
+        return [original] * n
+    total = max(1, sum(words(s) for s in sents))
+    target = total / n
+    chunks: list[str] = []
+    cur: list[str] = []
+    cur_w = 0
+    for i, s in enumerate(sents):
+        cur.append(s)
+        cur_w += words(s)
+        remaining_sents = len(sents) - (i + 1)
+        remaining_slots = n - len(chunks) - 1
+        if remaining_slots > 0 and (cur_w >= target or remaining_sents == remaining_slots):
+            chunks.append("".join(cur).strip())
+            cur, cur_w = [], 0
+    if cur:
+        chunks.append("".join(cur).strip())
+    while len(chunks) < n:
+        chunks.append("")
+    return chunks[:n]
+
+
+def claude_edit(original: str, current: str) -> dict:
+    """The review step: compares the rewrite with the original and makes small repairs for meaning and flow.
+    Long texts are reviewed in chunks of REVIEW_PART_WORDS words so output stays within LLM token limits."""
+    if words(current) <= REVIEW_PART_WORDS:
+        return _claude_edit_part(original, current)
+    cur_parts = split_parts(current, size=REVIEW_PART_WORDS)
+    orig_slices = _align_original_chunks(original, len(cur_parts))
+    todo = [k for k, (b, _) in enumerate(cur_parts) if words(b) >= MIN_PART_WORDS]
+    res = _parallel([lambda k=k: _claude_edit_part(orig_slices[k] or cur_parts[k][0], cur_parts[k][0]) for k in todo], timeout=240)
+    out = [b for b, _ in cur_parts]
+    lost: list[str] = []
+    any_ok = False
+    model_name = EDITOR_MODEL
+    errors = [r for r in res if isinstance(r, Exception)]
+    if res and len(errors) == len(res) and not all(isinstance(e, TimeoutError) for e in errors):
+        raise errors[0]
+    for k, r in zip(todo, res):
+        if isinstance(r, Exception):
+            continue
+        out[k] = r["text"]
+        any_ok = any_ok or bool(r.get("ok"))
+        lost.extend(r.get("lost") or [])
+        if r.get("model"):
+            model_name = r["model"]
+    return {"text": join_parts(cur_parts, out), "ok": any_ok, "lost": lost, "model": model_name}
 
 
 def full_scan(text: str) -> dict:

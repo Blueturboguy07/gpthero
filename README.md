@@ -56,6 +56,18 @@ LITMUS_PYTHON=/path/to/python scripts/dev.sh
 Then open http://127.0.0.1:3100. The engine runs on port 8787 (`GET /v1/health` lists the loaded feature routers).
 Stop the engine with `engine/stop.sh`.
 
+### Docker Compose (self-hosted)
+
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
+
+- Uses `engine/Dockerfile.selfhost` (CPU PyTorch + calibrated 8-bit ONNX backend, auto-downloading and quantizing Vanguard into the persistent `gpthero_models` volume on first boot) and `web/Dockerfile`.
+- Preserves saved scans (`/dashboard/scans`) and LLM settings in the persistent `gpthero_data` volume.
+- Tune long-document CPU scan speed with `LITMUS_MAX_SENT_WINDOWS` (default `40`; set `0` to score every sentence individually).
+- Configure **Ollama**, **DeepSeek**, or any **OpenAI-compatible** API directly in the UI under **Settings → Models & API** (`/dashboard/settings/models`).
+
 ## Checks
 
 ```bash

@@ -14,6 +14,9 @@
 //   A 402 from publik or from the engine becomes {"error": {"code": "insufficient_credit", "message", "inside_url", "url"}}.
 // The person's key never goes into an answer, a log line or an error message.
 
+import http from "node:http";
+import https from "node:https";
+import { Readable } from "node:stream";
 import type { NextRequest } from "next/server";
 import { withCookies, type PublikSession } from "@/lib/publik/cookie-store";
 import { claimedUser, markSignedOut, signInRequired } from "@/lib/publik/guard";
@@ -22,7 +25,8 @@ import { ORIGIN, topUpUrlFrom402 } from "@/lib/publik/server";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
-export const maxDuration = 300; // a humanizer step can run for minutes
+export const maxDuration = 1800; // long CPU scans and humanizer steps can run for several minutes
+const UPSTREAM_TIMEOUT_MS = 1_800_000; // 30 minutes (avoids undici's default 5-minute headersTimeout)
 
 const ENGINE = (process.env.LITMUS_ENGINE_URL || "http://127.0.0.1:8787").replace(/\/+$/, "");
 
@@ -69,6 +73,110 @@ async function proxy(req: NextRequest, ctx: Ctx) {
 
 const RETRY_DELAYS_MS = [2000, 4000];
 
+type UpstreamResult = {
+  status: number;
+  statusText: string;
+  headers: Headers;
+  body: ReadableStream<Uint8Array> | null;
+  readText: () => Promise<string>;
+};
+
+function requestUpstream(
+  target: string,
+  method: string,
+  headers: Headers,
+  body: ArrayBuffer | undefined,
+  signal: AbortSignal,
+): Promise<UpstreamResult> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(target);
+    const mod = url.protocol === "https:" ? https : http;
+    const reqHeaders: Record<string, string> = {};
+    headers.forEach((value, key) => {
+      reqHeaders[key] = value;
+    });
+    const payload = body !== undefined ? Buffer.from(body) : undefined;
+    if (payload !== undefined) {
+      reqHeaders["content-length"] = String(payload.byteLength);
+    }
+
+    let settled = false;
+    const req = mod.request(
+      url,
+      { method, headers: reqHeaders, timeout: UPSTREAM_TIMEOUT_MS },
+      (res) => {
+        if (settled) return;
+        settled = true;
+        const resHeaders = new Headers();
+        for (const [k, v] of Object.entries(res.headers)) {
+          if (v === undefined) continue;
+          if (Array.isArray(v)) {
+            for (const item of v) resHeaders.append(k, item);
+          } else {
+            resHeaders.set(k, v);
+          }
+        }
+        const status = res.statusCode ?? 502;
+        const statusText = res.statusMessage ?? "";
+        const shouldBufferForRetry = [429, 500, 503].includes(status);
+        if (method === "HEAD") {
+          res.resume();
+          resolve({ status, statusText, headers: resHeaders, body: null, readText: async () => "" });
+        } else if (shouldBufferForRetry) {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () => {
+            const buf = Buffer.concat(chunks);
+            const stream = new ReadableStream<Uint8Array>({
+              start(controller) {
+                if (buf.byteLength > 0) controller.enqueue(new Uint8Array(buf));
+                controller.close();
+              },
+            });
+            resolve({
+              status,
+              statusText,
+              headers: resHeaders,
+              body: stream,
+              readText: async () => buf.toString("utf8"),
+            });
+          });
+          res.on("error", reject);
+        } else {
+          const stream = Readable.toWeb(res) as ReadableStream<Uint8Array>;
+          resolve({ status, statusText, headers: resHeaders, body: stream, readText: async () => "" });
+        }
+      },
+    );
+
+    const onAbort = () => {
+      req.destroy(Object.assign(new Error("aborted"), { name: "AbortError" }));
+    };
+    if (signal.aborted) {
+      onAbort();
+      return;
+    }
+    signal.addEventListener("abort", onAbort, { once: true });
+
+    req.on("timeout", () => {
+      req.destroy(new Error(`Upstream timeout after ${UPSTREAM_TIMEOUT_MS / 1000}s`));
+    });
+    req.on("error", (err) => {
+      signal.removeEventListener("abort", onAbort);
+      if (!settled) {
+        settled = true;
+        reject(err);
+      }
+    });
+    req.on("close", () => {
+      signal.removeEventListener("abort", onAbort);
+    });
+
+    if (payload !== undefined && payload.byteLength > 0) req.write(payload);
+    req.end();
+  });
+}
+
 /** Send the request to the engine and stream its answer back. `publikKey`: the hosted version's x-publik-key. */
 async function forward(req: NextRequest, path: string[], publikKey?: string): Promise<Response> {
   const target = `${ENGINE}/v1/${path.map(encodeURIComponent).join("/")}${req.nextUrl.search}`;
@@ -85,26 +193,19 @@ async function forward(req: NextRequest, path: string[], publikKey?: string): Pr
   const hasBody = !["GET", "HEAD"].includes(req.method);
   // Read the body once, so the request can be sent again (bodies here are small: JSON or one upload).
   const body = hasBody ? await req.arrayBuffer() : undefined;
-  let upstream: Response;
+  let upstream: UpstreamResult;
   try {
     // The engine runs one request per server (Google Cloud Run, concurrency 1). In a burst, Cloud Run can answer
     // "no available instance" while new servers start (~10 s): try again after 2 s, then 4 s.
     for (let attempt = 0; ; attempt++) {
-      upstream = await fetch(target, {
-        method: req.method,
-        headers,
-        body,
-        redirect: "manual",
-        cache: "no-store",
-        signal: req.signal,
-      });
+      upstream = await requestUpstream(target, req.method, headers, body, req.signal);
       if (attempt >= RETRY_DELAYS_MS.length || ![429, 500, 503].includes(upstream.status)) break;
-      const raw = await upstream.clone().text().catch(() => "");
+      const raw = await upstream.readText().catch(() => "");
       if (!/available instance/i.test(raw)) break;
       await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[attempt]));
     }
   } catch (e) {
-    const err = e as Error & { cause?: { code?: string } };
+    const err = e as Error & { cause?: { code?: string }; code?: string };
     if (err.name === "AbortError") return new Response(null, { status: 499 });
     return Response.json(
       {
@@ -113,7 +214,7 @@ async function forward(req: NextRequest, path: string[], publikKey?: string): Pr
           message: isHosted()
             ? "The GPTHero engine did not answer. Try again in a minute."
             : `The GPTHero engine at ${ENGINE} did not answer. Start it with engine/run.sh.`,
-          details: { cause: err.cause?.code || err.message },
+          details: { cause: err.cause?.code || err.code || err.message },
         },
       },
       { status: 502 },
