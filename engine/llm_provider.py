@@ -50,6 +50,7 @@ from __future__ import annotations
 import contextvars
 import json
 import os
+import re
 import socket
 import time
 import urllib.error
@@ -223,7 +224,7 @@ def _body(messages, model, json_schema, stream, options, keep_alive):
         body["format"] = json_schema  # Ollama structured output: a JSON schema or the string "json"
     opts = {"temperature": 0} if json_schema is not None else {}
     if options:
-        opts.update(options)
+        opts.update({k: v for k, v in options.items() if not k.startswith("_")})
     if opts:
         body["options"] = opts
     # Unload the model soon after the last call (default 2 minutes) to keep memory free.
@@ -270,11 +271,95 @@ def chat(
     )
     if json_schema is not None:
         try:
-            result.data = json.loads(content)
+            result.data = _parse_json_reply(content, json_schema)
         except ValueError:
+            if not options_retried(options):
+                more = _retry_options(options, result.done_reason)
+                return chat(messages, model, json_schema, stream, timeout, more, keep_alive)
             raise LLMError("llm_bad_json", "The local LLM did not return valid JSON.", 502,
-                           {"content": content[:500]}) from None
+                           {"content": content[:500], "finish_reason": result.done_reason}) from None
     return result
+
+
+_THINK_RE = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
+_THINK_OPEN_RE = re.compile(r"<think>.*$", re.DOTALL | re.IGNORECASE)
+_THINK_CLOSE_RE = re.compile(r"</think>", re.IGNORECASE)
+_FENCE_RE = re.compile(r"```(?:[a-zA-Z0-9_-]*[ \t]*\r?\n|json\s*)?(.*?)\s*```", re.DOTALL | re.IGNORECASE)
+
+
+def _strip_thinking(text: str) -> str:
+    # Remove closed <think>...</think>, unclosed trailing <think>..., and leading reasoning before </think>.
+    cleaned = _THINK_RE.sub("", text)
+    cleaned = _THINK_OPEN_RE.sub("", cleaned).strip()
+    if not cleaned.startswith("```") and _THINK_CLOSE_RE.search(cleaned):
+        cleaned = _THINK_CLOSE_RE.split(cleaned)[-1].strip()
+    return cleaned
+
+
+def _matches_schema(value: Any, json_schema: dict | str | None) -> bool:
+    if isinstance(json_schema, dict):
+        return not _schema_errors(value, json_schema)
+    if json_schema == "json":
+        return isinstance(value, dict)
+    return True
+
+
+def _parse_json_reply(content: str, json_schema: dict | str | None = None) -> Any:
+    """Extract a JSON value from model output (strips <think>, markdown fences, surrounding prose)."""
+    raw = (content or "").strip()
+    if not raw:
+        raise ValueError("empty reply")
+    # Try raw text first so valid JSON strings containing literal <think> tags stay intact.
+    try:
+        return json.loads(raw)
+    except ValueError:
+        pass
+    text = _strip_thinking(raw)
+    if not text:
+        raise ValueError("empty reply")
+    try:
+        return json.loads(text)
+    except ValueError:
+        pass
+    first: Any = None
+    have_first = False
+    for match in _FENCE_RE.finditer(text):
+        snippet = match.group(1).strip()
+        if not snippet:
+            continue
+        try:
+            val = json.loads(snippet)
+        except ValueError:
+            continue
+        if _matches_schema(val, json_schema):
+            return val
+        if not have_first:
+            first, have_first = val, True
+    decoder = json.JSONDecoder()
+    i = 0
+    n = len(text)
+    saw_truncated = False
+    while i < n:
+        if text[i] not in "{[":
+            i += 1
+            continue
+        try:
+            val, end = decoder.raw_decode(text, i)
+        except json.JSONDecodeError as e:
+            if e.pos >= n or "Unterminated string" in e.msg:
+                saw_truncated = True
+                break
+            # Advance past e.pos so an inner value inside a broken outer object is not extracted.
+            i = max(i + 1, e.pos)
+            continue
+        if _matches_schema(val, json_schema):
+            return val
+        if not have_first:
+            first, have_first = val, True
+        i = end
+    if have_first and not saw_truncated:
+        return first
+    raise ValueError("no valid JSON found")
 
 
 def _stream(body: dict, timeout: float) -> Iterator[str]:
@@ -509,12 +594,11 @@ def _publik_chat(messages, model, json_schema, stream, timeout, options):
     )
     if json_schema is not None:
         try:
-            result.data = json.loads(content)
+            result.data = _parse_json_reply(content, json_schema)
         except ValueError:
-            if result.done_reason == "length" and not options_retried(options):
-                # Cut off at the cap: ask once more with twice the room before giving up.
-                more = dict(options or {}, num_predict=2 * int((options or {}).get("num_predict") or 1400),
-                            _retried_for_length=True)
+            if not options_retried(options):
+                # At most one retry per call (paid API): double room on length cutoff, keep cap otherwise.
+                more = _retry_options(options, result.done_reason)
                 return _publik_chat(messages, model, json_schema, stream, timeout, more)
             raise LLMError("llm_bad_json", "The language model did not return valid JSON.", 502,
                            {"content": content[:500], "finish_reason": result.done_reason}) from None
@@ -525,8 +609,16 @@ def _publik_chat(messages, model, json_schema, stream, timeout, options):
     return result
 
 
+def _retry_options(options: dict | None, done_reason: str | None) -> dict:
+    # Single shared retry flag so a bad-JSON retry never stacks on top of a length retry.
+    more = dict(options or {}, _retried=True)
+    if done_reason == "length":
+        more["num_predict"] = 2 * int((options or {}).get("num_predict") or 1400)
+    return more
+
+
 def options_retried(options) -> bool:
-    return bool((options or {}).get("_retried_for_length"))
+    return bool((options or {}).get("_retried") or (options or {}).get("_retried_for_length"))
 
 
 def _publik_json(body: dict, key: str, timeout: float) -> dict:
