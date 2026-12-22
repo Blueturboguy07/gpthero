@@ -321,8 +321,6 @@ def _parse_json_reply(content: str, json_schema: dict | str | None = None) -> An
         return json.loads(text)
     except ValueError:
         pass
-    first: Any = None
-    have_first = False
     for match in _FENCE_RE.finditer(text):
         snippet = match.group(1).strip()
         if not snippet:
@@ -333,12 +331,9 @@ def _parse_json_reply(content: str, json_schema: dict | str | None = None) -> An
             continue
         if _matches_schema(val, json_schema):
             return val
-        if not have_first:
-            first, have_first = val, True
     decoder = json.JSONDecoder()
     i = 0
     n = len(text)
-    saw_truncated = False
     while i < n:
         if text[i] not in "{[":
             i += 1
@@ -347,18 +342,13 @@ def _parse_json_reply(content: str, json_schema: dict | str | None = None) -> An
             val, end = decoder.raw_decode(text, i)
         except json.JSONDecodeError as e:
             if e.pos >= n or "Unterminated string" in e.msg:
-                saw_truncated = True
                 break
             # Advance past e.pos so an inner value inside a broken outer object is not extracted.
             i = max(i + 1, e.pos)
             continue
         if _matches_schema(val, json_schema):
             return val
-        if not have_first:
-            first, have_first = val, True
         i = end
-    if have_first and not saw_truncated:
-        return first
     raise ValueError("no valid JSON found")
 
 
