@@ -8,11 +8,15 @@
 //       review
 //       scan  -> stop when class == "human"
 //
+// A text over the limit of one request runs the schedule for part 1, then part 2, and so on (humanizer-parts.ts).
+// Every version is the full document: the finished parts, the current part and the parts not started.
+//
 // The run lives in module memory (like lib/scan/store.ts), so the result panel (controls) and the document pane
 // (the text of the selected version) read the same state. One run at a time.
 
 import { useSyncExternalStore } from "react";
 import { engineFetch, errorMessage } from "./engine";
+import { HUMANIZER_MAX_WORDS, humanizerWords, joinParts, splitForHumanizer, type TextPart } from "./humanizer-parts";
 import { EngineError, type DocClass } from "./types";
 
 export type StepName = "styles" | "sweep" | "review" | "scan";
@@ -20,13 +24,6 @@ export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 
 export const MAX_ROUNDS = 5;
 const MAX_SWEEPS = 6;
-/** The engine's limit for one humanizer request (engine/features/humanizer/router.py MAX_WORDS). The scan takes more. */
-export const HUMANIZER_MAX_WORDS = 3000;
-
-/** Counts like the engine does: runs of characters between white space. */
-export function humanizerWords(text: string): number {
-  return text.trim() ? text.trim().split(/\s+/).length : 0;
-}
 const SWEEP_TARGET = 0.2;
 
 /** One point of the original (the meaning checklist). The engine makes it at the first review; later reviews send it back. */
@@ -72,10 +69,12 @@ export type StepFn = (req: StepRequest, signal: AbortSignal) => Promise<StepAnsw
 
 export interface Version {
   text: string;
-  /** "Original", "Round 1 · style rewrite", "Round 1 · sweep 2", "Round 1 · Claude review" */
+  /** "Original", "Round 1 · style rewrite", "Round 1 · sweep 2", "Round 1 · Claude review" ("Part 2 · " first in a long text) */
   label: string;
   round: number;
   step: StepName | "original";
+  /** the part that this version changed (long text only). The scores below are then for that part. */
+  part?: number;
   /** quick score from the step that made this version */
   quick?: number;
   /** full AI scan of this version */
@@ -85,6 +84,8 @@ export interface Version {
 
 /** One finished step (the step track and the round chips read it). */
 export interface StepLog {
+  /** 0-based */
+  part: number;
   round: number;
   step: StepName;
   /** sweep number in the round (sweep steps only) */
@@ -100,11 +101,31 @@ export interface StepLog {
   seconds?: number;
 }
 
+/** How one part ended: the check of the version that the run keeps. */
+export interface PartResult {
+  class: DocClass;
+  ai_probability: number;
+  /** meaning problems that the review did not repair */
+  lost?: string[];
+}
+
 export interface HumanizerRun {
   id: number;
   original: string;
   scanId?: string;
   status: RunStatus;
+  /** one part for a text that fits one request */
+  parts: TextPart[];
+  /** the current text of each part; joined, they are the newest version */
+  bodies: string[];
+  /** the current part, 0-based */
+  part: number;
+  /** the finished parts */
+  results: PartResult[];
+  /** the best checked version of the current part */
+  best: (PartResult & { body: string; round: number }) | null;
+  /** problems that the last review of the current part left */
+  lost?: string[];
   /** the round of the current (or next) step, 1..MAX_ROUNDS */
   round: number;
   /** the current (or next) step */
@@ -122,9 +143,9 @@ export interface HumanizerRun {
   log: StepLog[];
   lastScan: { round: number; class: DocClass; ai_probability: number; confidence?: string } | null;
   error: { code: string; message: string } | null;
-  /** why the run ended */
+  /** why the run ended. "human": every part passed. "max_rounds": a part did not pass. */
   outcome: "human" | "max_rounds" | "stopped" | null;
-  /** the meaning checklist of the original (from the first review) */
+  /** the meaning checklist of the current part (from its first review) */
   points?: MeaningPoint[];
 }
 
@@ -173,12 +194,8 @@ export function useHumanizerRun(): HumanizerRun | null {
   return useSyncExternalStore(subscribe, getRun, () => null);
 }
 
-/** The working text of the schedule: the newest version (Undo and Redo only move the view). */
-function working(s: HumanizerRun): string {
-  return s.versions[s.versions.length - 1].text;
-}
-
-export function stepLabel(round: number, step: StepName, sweep?: number): string {
+export function stepLabel(round: number, step: StepName, sweep?: number, part?: number): string {
+  if (part !== undefined) return `Part ${part + 1} · ${stepLabel(round, step, sweep)}`;
   if (step === "styles") return `Round ${round} · style rewrite`;
   if (step === "sweep") return `Round ${round} · sweep ${sweep ?? 1}`;
   if (step === "review") return `Round ${round} · Claude review`;
@@ -198,11 +215,17 @@ export function startRun(opts: {
   controller?.abort();
   controller = null;
   stepFn = opts.stepFn ?? engineStep;
+  const parts = splitForHumanizer(opts.original) ?? [{ lead: "", body: opts.original, trail: "" }];
   state = {
     id: ++seq,
     original: opts.original,
     scanId: opts.scanId,
     status: "running",
+    parts,
+    bodies: parts.map((p) => p.body),
+    part: 0,
+    results: [],
+    best: null,
     round: 1,
     step: "styles",
     sweep: 1,
@@ -230,7 +253,8 @@ async function loop(runId: number) {
     }
     const ac = new AbortController();
     controller = ac;
-    const req: StepRequest = { original: s.original, text: working(s), step: s.step, round: s.round };
+    // Undo and Redo only move the view: the schedule goes on from the newest text.
+    const req: StepRequest = { original: s.parts[s.part].body, text: s.bodies[s.part], step: s.step, round: s.round };
     if (s.step === "review" && s.points?.length) req.points = s.points;
     set({ inFlight: true, stepStartedAt: Date.now(), error: null });
     let ans: StepAnswer;
@@ -257,13 +281,21 @@ async function loop(runId: number) {
 function apply(ans: StepAnswer) {
   const s = state;
   if (!s) return;
-  const prev = working(s);
+  const long = s.parts.length > 1;
+  const part = long ? s.part : undefined;
+  const prev = s.bodies[s.part];
+  let bodies = s.bodies;
   const versions = [...s.versions];
   let cursor = s.cursor;
   const followNewest = cursor === versions.length - 1;
-  const text = typeof ans.text === "string" && ans.text.trim() ? ans.text : prev;
+  let text = typeof ans.text === "string" && ans.text.trim() ? ans.text : prev;
+  if (long) {
+    // The white space around a part belongs to the document. A part that grew over the limit stays as it was.
+    text = text.trim();
+    if (humanizerWords(text) > HUMANIZER_MAX_WORDS) text = prev;
+  }
   const changed = s.step !== "scan" && text !== prev && ans.changed !== false;
-  const entry: StepLog = { round: s.round, step: s.step, changed, seconds: ans.seconds };
+  const entry: StepLog = { part: s.part, round: s.round, step: s.step, changed, seconds: ans.seconds };
   if (s.step === "sweep") entry.sweep = s.sweep;
   if (typeof ans.ai_probability === "number") entry.ai_probability = ans.ai_probability;
   if (typeof ans.swaps === "number") entry.swaps = ans.swaps;
@@ -272,19 +304,26 @@ function apply(ans: StepAnswer) {
   if (typeof ans.points_total === "number") entry.points_total = ans.points_total;
   if (typeof ans.points_kept === "number") entry.points_kept = ans.points_kept;
 
+  const addVersion = (version: Omit<Version, "text">) => {
+    versions.push({ ...version, text: joinParts(s.parts, bodies), ...(long ? { part: s.part } : {}) });
+    if (followNewest) cursor = versions.length - 1;
+  };
+
   if (changed) {
-    versions.push({
-      text,
-      label: stepLabel(s.round, s.step, s.sweep),
+    bodies = bodies.map((body, i) => (i === s.part ? text : body));
+    addVersion({
+      label: stepLabel(s.round, s.step, s.sweep, part),
       round: s.round,
       step: s.step,
       quick: s.step === "review" ? undefined : ans.ai_probability,
     });
-    if (followNewest) cursor = versions.length - 1;
   }
 
-  const patch: Partial<HumanizerRun> = { versions, cursor, log: [...s.log, entry], inFlight: false, stepStartedAt: null };
-  if (s.step === "review" && !s.points?.length && ans.points?.length) patch.points = ans.points;
+  const patch: Partial<HumanizerRun> = { log: [...s.log, entry], inFlight: false, stepStartedAt: null };
+  if (s.step === "review") {
+    patch.lost = ans.lost?.length ? ans.lost : undefined;
+    if (!s.points?.length && ans.points?.length) patch.points = ans.points;
+  }
 
   switch (s.step) {
     case "styles":
@@ -305,27 +344,40 @@ function apply(ans: StepAnswer) {
       const p = ans.ai_probability ?? 1;
       entry.class = cls;
       const last = versions.length - 1;
-      versions[last] = { ...versions[last], ai_probability: p, class: cls };
+      // In a long text the newest version can be of an earlier part (or the original): it keeps its own score.
+      if (!long || versions[last].part === s.part) versions[last] = { ...versions[last], ai_probability: p, class: cls };
       patch.lastScan = { round: s.round, class: cls, ai_probability: p, confidence: ans.confidence };
-      if (cls === "human") {
-        patch.status = "done";
-        patch.outcome = "human";
-        patch.pausing = false;
-        patch.cursor = last;
-      } else if (s.round >= MAX_ROUNDS) {
-        patch.status = "done";
-        patch.outcome = "max_rounds";
-        patch.pausing = false;
-        patch.cursor = bestIndex(versions);
-      } else {
+      const checked = { body: bodies[s.part], round: s.round, class: cls, ai_probability: p, lost: s.lost };
+      const best = !s.best || p <= s.best.ai_probability ? checked : s.best;
+      patch.best = best;
+      if (cls !== "human" && s.round < MAX_ROUNDS) {
         patch.round = s.round + 1;
         patch.step = "sweep";
         patch.sweep = 1;
+        break;
       }
+      // The part ends. It did not pass: a long text goes on with the best version of this part.
+      const kept = cls === "human" ? checked : best;
+      if (long && kept.body !== bodies[s.part]) {
+        bodies = bodies.map((body, i) => (i === s.part ? kept.body : body));
+        addVersion({ label: `Part ${s.part + 1} · best version (round ${kept.round})`, round: s.round, step: "scan", class: kept.class, ai_probability: kept.ai_probability });
+      }
+      const results = [...s.results, { class: kept.class, ai_probability: kept.ai_probability, lost: kept.lost }];
+      patch.results = results;
+      if (s.part < s.parts.length - 1) {
+        // The meaning checklist belongs to one part.
+        Object.assign(patch, { part: s.part + 1, round: 1, step: "styles", sweep: 1, points: undefined, best: null, lost: undefined } satisfies Partial<HumanizerRun>);
+        break;
+      }
+      const passed = results.every((r) => r.class === "human");
+      patch.status = "done";
+      patch.outcome = passed ? "human" : "max_rounds";
+      patch.pausing = false;
+      cursor = long || passed ? versions.length - 1 : bestIndex(versions);
       break;
     }
   }
-  set(patch);
+  set({ ...patch, bodies, versions, cursor });
 }
 
 /** The version with the lowest scanned AI chance (the newest one on a tie). */

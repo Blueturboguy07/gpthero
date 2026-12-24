@@ -143,7 +143,8 @@ export function ResultView({
   const hz = run && run.original === text ? run : null;
   const hzText = hz ? hz.versions[hz.cursor].text : null;
   const hzPrev = hz && hz.cursor > 0 ? hz.versions[hz.cursor - 1].text : null;
-  const hzRanges = useMemo(() => (hzText !== null && hzPrev !== null ? changedRanges(hzPrev, hzText) : []), [hzText, hzPrev]);
+  const hzLong = !!hz && hz.parts.length > 1;
+  const hzRanges = useMemo(() => (hzText !== null && hzPrev !== null ? changedRanges(hzPrev, hzText, hzLong) : []), [hzText, hzPrev, hzLong]);
   const hzMarks = useMemo<Mark[]>(() => hzRanges.map(([start, end], i) => ({ start, end, color: DIFF_COLOR, id: `hz-${i}`, className: "animate-hz-flash" })), [hzRanges]);
   // The run ends with the view of its text (leaving the page, or a new scan).
   useEffect(() => () => clearRunFor(text), [text]);
@@ -368,7 +369,7 @@ export function ResultView({
                 {hz.inFlight ? (
                   <span className="inline-flex items-center gap-1.5">
                     <Spinner className="size-3 text-ai-500" />
-                    {stepLabel(hz.round, hz.step, hz.sweep)} runs now
+                    {stepLabel(hz.round, hz.step, hz.sweep, hz.parts.length > 1 ? hz.part : undefined)} runs now
                   </span>
                 ) : null}
               </div>

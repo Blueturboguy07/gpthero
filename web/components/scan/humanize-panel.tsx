@@ -56,7 +56,7 @@ function plural(n: number, word: string) {
 /** The four stages of the shown round, with their state and a short result. */
 function stagesOf(run: HumanizerRun): Stage[] {
   const r = run.round;
-  const inRound = run.log.filter((l) => l.round === r);
+  const inRound = run.log.filter((l) => l.part === run.part && l.round === r);
   const find = (step: StepName) => inRound.filter((l) => l.step === step);
   const live = run.status === "running";
   const ended = run.status === "done" || run.status === "stopped";
@@ -183,8 +183,15 @@ export function HumanizePanel({ run }: { run: HumanizerRun }) {
       <div className="flex items-center gap-2 border-b border-line bg-sand px-4 py-2.5">
         <Wand2 className="size-4 shrink-0 text-ink" strokeWidth={1.75} aria-hidden />
         <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{statusWord}</span>
-        <span className="shrink-0 text-[13px] font-medium text-ink" data-testid="humanize-round">
-          Round {run.round} of {MAX_ROUNDS}
+        <span className="shrink-0 text-[13px] font-medium text-ink">
+          {run.parts.length > 1 ? (
+            <span data-testid="humanize-part">
+              Part {run.part + 1} of {run.parts.length} ·{" "}
+            </span>
+          ) : null}
+          <span data-testid="humanize-round">
+            Round {run.round} of {MAX_ROUNDS}
+          </span>
         </span>
       </div>
 
@@ -226,7 +233,7 @@ function RoundTrack({ run }: { run: HumanizerRun }) {
     <div className="grid grid-cols-5 gap-1.5" aria-hidden>
       {Array.from({ length: MAX_ROUNDS }, (_, i) => {
         const r = i + 1;
-        const scan = run.log.find((l) => l.round === r && l.step === "scan");
+        const scan = run.log.find((l) => l.part === run.part && l.round === r && l.step === "scan");
         const current = r === run.round && !scan;
         const done = !!scan;
         return (
@@ -339,15 +346,32 @@ function NowLine({ run }: { run: HumanizerRun }) {
   );
 }
 
+/** "Part 2", "Parts 1 and 3", "Parts 1, 2 and 4". */
+function partList(numbers: number[]): string {
+  if (numbers.length === 1) return `Part ${numbers[0]}`;
+  return `Parts ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
+}
+
 function EndResult({ run }: { run: HumanizerRun }) {
   const rewrites = run.versions.length - 1;
   const last = run.lastScan;
   let title: string;
   let body: string;
   let good = false;
+  const long = run.parts.length > 1;
   if (!rewrites) {
     title = run.outcome === "stopped" ? "Stopped" : "No better rewrite";
     body = "GPTHero found no rewrite that reads more human. The text is not changed.";
+  } else if (long && run.outcome !== "stopped") {
+    // Each part has its own check. None of them checks the whole text.
+    const failed = run.results.flatMap((r, i) => (r.class === "human" ? [] : [i + 1]));
+    const passed = run.parts.length - failed.length;
+    good = !failed.length;
+    title = good ? `All ${run.parts.length} parts passed the AI check` : passed ? `${passed} of ${run.parts.length} parts passed the AI check` : "No part passed the AI check";
+    body = good
+      ? "Each part was checked on its own."
+      : `${partList(failed)} did not pass after ${MAX_ROUNDS} rounds. GPTHero kept the best version of ${failed.length === 1 ? "that part" : "those parts"}.`;
+    body += " Scan this version to check the whole text.";
   } else if (run.outcome === "human") {
     good = true;
     title = `Human after ${plural(run.round, "round")}`;
@@ -357,9 +381,12 @@ function EndResult({ run }: { run: HumanizerRun }) {
     const best = run.versions[bestIndex(run.versions)];
     body = typeof best?.ai_probability === "number" ? `Best AI chance ${pct(best.ai_probability)}% (${best.label}).` : "";
   } else {
-    title = `Stopped in round ${run.round}`;
+    title = long ? `Stopped in part ${run.part + 1} of ${run.parts.length}` : `Stopped in round ${run.round}`;
     body = `${plural(rewrites, "version")} kept. Select one, then scan it.`;
   }
+  // The step list shows the last part only, so a meaning problem of an earlier part is named here.
+  const unsure = long ? run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : [])) : [];
+  if (unsure.length) body += ` Check the meaning of ${partList(unsure).toLowerCase()}: the review still found a problem.`;
   return (
     <div
       data-testid="humanize-result"
@@ -448,7 +475,8 @@ function Controls({ run }: { run: HumanizerRun }) {
 
 function VersionList({ run }: { run: HumanizerRun }) {
   const listRef = useRef<HTMLOListElement>(null);
-  const best = run.status === "done" && run.outcome === "max_rounds" ? bestIndex(run.versions) : -1;
+  // One "best" version only for a text of one part: the scores of a long text are per part.
+  const best = run.status === "done" && run.outcome === "max_rounds" && run.parts.length === 1 ? bestIndex(run.versions) : -1;
   const count = run.versions.length;
 
   // Keep the selected row in view inside the list (never scroll the page).
@@ -489,7 +517,10 @@ function VersionList({ run }: { run: HumanizerRun }) {
                 {i === best ? <span className="shrink-0 rounded bg-human-100 px-1.5 text-[11px] font-medium text-human-700">best</span> : null}
                 <span
                   className={cn("shrink-0 tabular-nums", typeof v.ai_probability === "number" ? "font-medium" : "text-muted")}
-                  title={typeof v.ai_probability === "number" ? "AI chance from a full AI check" : "Quick AI estimate from this step"}
+                  title={
+                    (typeof v.ai_probability === "number" ? "AI chance from a full AI check" : "Quick AI estimate from this step") +
+                    (v.part === undefined ? "" : ` of part ${v.part + 1} only`)
+                  }
                 >
                   {p}
                 </span>

@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { engineStep, HUMANIZER_MAX_WORDS, humanizerWords, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/humanizer-parts";
+import { engineStep, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import type { DocClass } from "@/lib/scan/types";
 import { HumanizePanel } from "./humanize-panel";
 
@@ -19,6 +20,11 @@ export interface HumanizeTarget {
  */
 export function startHumanize({ text, scanId, originalScan }: HumanizeTarget) {
   startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
+}
+
+/** Said before a run of a long text starts. */
+function partsLine(parts: number): string {
+  return `This long text runs in ${parts} parts, so it uses more publik credit.`;
 }
 
 /**
@@ -43,15 +49,16 @@ function usePulse() {
 export function HumanizeButton(props: HumanizeTarget) {
   const run = useHumanizerRun();
   const pulse = usePulse();
+  const parts = useMemo(() => humanizerParts(props.text), [props.text]);
   if (run && run.original === props.text) return <HumanizePanel run={run} />;
 
-  const words = humanizerWords(props.text);
-  if (words > HUMANIZER_MAX_WORDS) {
+  if (parts === null) {
+    const words = humanizerWords(props.text);
     return (
       <p className="rounded-xl bg-ai-75 px-4 py-3 text-[14px] leading-5 text-ink" data-testid="humanize-too-long">
         <span className="font-semibold">This text is too long to humanize.</span> The humanizer takes up to{" "}
-        {HUMANIZER_MAX_WORDS.toLocaleString("en-US")} words, and this text has {words.toLocaleString("en-US")}. Scan one part of it,
-        then humanize that part.
+        {HUMANIZER_MAX_WORDS.toLocaleString("en-US")} words at a time, and this text has {words.toLocaleString("en-US")} with no place
+        to cut it. Scan one part of it, then humanize that part.
       </p>
     );
   }
@@ -71,6 +78,11 @@ export function HumanizeButton(props: HumanizeTarget) {
         <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
         Humanize this text
       </button>
+      {parts > 1 ? (
+        <p className="mt-2 text-[13px] leading-5 text-muted" data-testid="humanize-parts-note">
+          {partsLine(parts)}
+        </p>
+      ) : null}
     </div>
   );
 }
@@ -89,12 +101,13 @@ export function HumanizeDock({ cls, onStart, ...target }: HumanizeTarget & { cls
   // The wrapper clips while it slides open; after that the glow may spill over the padding.
   const [opened, setOpened] = useState(false);
   const pulse = usePulse();
+  const parts = useMemo(() => humanizerParts(target.text), [target.text]);
   const start = () => {
     startHumanize(target);
     onStart?.();
   };
   // Too long for the humanizer: the panel says so below the AI rating (HumanizeButton).
-  if (humanizerWords(target.text) > HUMANIZER_MAX_WORDS) return null;
+  if (parts === null) return null;
 
   return (
     <div
@@ -147,6 +160,7 @@ export function HumanizeDock({ cls, onStart, ...target }: HumanizeTarget & { cls
                   <span className="min-w-0 flex-1">
                     <span className="block text-[18px] font-semibold leading-6 text-ink sm:text-[22px] sm:leading-7">Humanize this text</span>
                     <span className="mt-0.5 block text-[13px] leading-5 text-ink/70 sm:text-[14px]">{DOCK_LINE[cls]}</span>
+                    {parts > 1 ? <span className="block text-[13px] leading-5 text-ink/70 sm:text-[14px]">{partsLine(parts)}</span> : null}
                   </span>
                   <span className="hidden h-10 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-[14px] font-medium text-gray-50 transition-colors group-hover:bg-gray-600 md:inline-flex">
                     Start <ArrowRight className="size-4" aria-hidden />
