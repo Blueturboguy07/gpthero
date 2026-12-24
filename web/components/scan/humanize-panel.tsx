@@ -405,7 +405,7 @@ function Controls({ run }: { run: HumanizerRun }) {
     <div className="flex flex-wrap items-center justify-between gap-2">
       {!ended ? (
         <div className="flex items-center gap-2">
-          {run.status === "error" ? (
+          {run.status === "error" && run.error?.code === "text_too_long" ? null : run.status === "error" ? (
             <Button data-testid="humanize-retry" variant="dark" size="sm" onClick={playRun} icon={<RotateCcw className="size-3.5" strokeWidth={2} aria-hidden />}>
               Try again
             </Button>

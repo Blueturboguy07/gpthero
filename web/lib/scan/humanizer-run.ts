@@ -20,6 +20,13 @@ export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 
 export const MAX_ROUNDS = 5;
 const MAX_SWEEPS = 6;
+/** The engine's limit for one humanizer request (engine/features/humanizer/router.py MAX_WORDS). The scan takes more. */
+export const HUMANIZER_MAX_WORDS = 3000;
+
+/** Counts like the engine does: runs of characters between white space. */
+export function humanizerWords(text: string): number {
+  return text.trim() ? text.trim().split(/\s+/).length : 0;
+}
 const SWEEP_TARGET = 0.2;
 
 /** One point of the original (the meaning checklist). The engine makes it at the first review; later reviews send it back. */

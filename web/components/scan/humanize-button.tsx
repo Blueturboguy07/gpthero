@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { engineStep, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { engineStep, HUMANIZER_MAX_WORDS, humanizerWords, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import type { DocClass } from "@/lib/scan/types";
 import { HumanizePanel } from "./humanize-panel";
 
@@ -45,6 +45,17 @@ export function HumanizeButton(props: HumanizeTarget) {
   const pulse = usePulse();
   if (run && run.original === props.text) return <HumanizePanel run={run} />;
 
+  const words = humanizerWords(props.text);
+  if (words > HUMANIZER_MAX_WORDS) {
+    return (
+      <p className="rounded-xl bg-ai-75 px-4 py-3 text-[14px] leading-5 text-ink" data-testid="humanize-too-long">
+        <span className="font-semibold">This text is too long to humanize.</span> The humanizer takes up to{" "}
+        {HUMANIZER_MAX_WORDS.toLocaleString("en-US")} words, and this text has {words.toLocaleString("en-US")}. Scan one part of it,
+        then humanize that part.
+      </p>
+    );
+  }
+
   return (
     <div>
       <button
@@ -82,6 +93,8 @@ export function HumanizeDock({ cls, onStart, ...target }: HumanizeTarget & { cls
     startHumanize(target);
     onStart?.();
   };
+  // Too long for the humanizer: the panel says so below the AI rating (HumanizeButton).
+  if (humanizerWords(target.text) > HUMANIZER_MAX_WORDS) return null;
 
   return (
     <div

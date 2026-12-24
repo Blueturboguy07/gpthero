@@ -111,7 +111,10 @@ export function errorMessage(e: unknown): string {
       case "text_too_short":
         return "Please enter at least 250 characters and 40 words to scan.";
       case "text_too_long":
-        return "This text is too long. The limit is 60,000 characters per scan.";
+        // The humanizer has its own limit in words; the scan limit is in characters.
+        return typeof e.details?.max_words === "number"
+          ? `This text is too long for the humanizer. The limit is ${e.details.max_words.toLocaleString("en-US")} words.`
+          : "This text is too long. The limit is 60,000 characters per scan.";
       case "unsupported_file_type":
         return "This file type is not supported. Use .txt, .md, .pdf or .docx.";
       case "file_too_large":
