@@ -1,0 +1,29 @@
+name: bug-look
+on: { push: { branches: [ci/bug-button] } }
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          node --test tests/*.test.mjs
+          pnpm typecheck
+          pnpm lint || echo "LINT-FAILED"
+          pnpm build
+      - run: |
+          pip install -q pillow
+          (cd web && NEXT_TELEMETRY_DISABLED=1 timeout 700 npx next start -p 3100 > ../local.log 2>&1 &)
+          (cd web && PUBLIK_APP_TOKEN=test PUBLIK_ORIGIN=http://127.0.0.1:9 timeout 700 npx next start -p 3101 > ../hosted.log 2>&1 &)
+          sleep 8
+          cd ci && npm init -y >/dev/null && npm i -q playwright@1 && mkdir -p out
+          set +e; node gpthero.mjs; code=$?; python3 sheet.py; exit $code
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: look, path: ci/out, retention-days: 3 }
