@@ -130,15 +130,15 @@ function SubBrandHeader() {
         <div className="container-page flex h-16 items-center justify-between">
           <Link href="/ai-vision" className="flex items-center gap-2 rounded-md focus-ring">
             <GPTHeroMark className="size-6" />
-            <span className="text-[20px] font-semibold tracking-[-0.4px] text-ink">AI Vision</span>
-            <span className="text-[14px] text-muted">by GPTHero</span>
+            <span className="whitespace-nowrap text-[20px] font-semibold tracking-[-0.4px] text-ink">AI Vision</span>
+            <span className="text-[14px] text-muted max-sm:hidden">by GPTHero</span>
           </Link>
           <div className="flex items-center gap-2">
             <BugButton />
             <Link href="/" className="hidden h-9 items-center rounded-full px-4 text-[14px] text-ink hover:bg-black/5 sm:inline-flex">
               GPTHero home
             </Link>
-            <Link href="/dashboard" className="inline-flex h-9 items-center rounded-full bg-blue-500 px-4 text-[14px] font-medium text-white hover:bg-blue-600">
+            <Link href="/dashboard" className="inline-flex h-9 items-center whitespace-nowrap rounded-full bg-blue-500 px-4 text-[14px] font-medium text-white hover:bg-blue-600">
               Scan a text
             </Link>
           </div>
