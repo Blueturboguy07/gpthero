@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BugButton } from "@/components/report/bug-button";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Download, FileText, Loader2, Plus, Sparkles, Upload, X } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -147,6 +148,7 @@ export function GradePapers({ initialReviewerId }: { initialReviewerId?: string 
         <span className="text-muted">›</span>
         <h1 className="text-[16px] font-medium text-ink">Grade papers</h1>
         <span className="flex-1" />
+        <BugButton />
         <Link href="/expert-feedback/review" className="hidden h-8 items-center rounded-full px-3 text-[13px] text-ink ring-1 ring-inset ring-line hover:bg-white sm:inline-flex">
           Review one document
         </Link>

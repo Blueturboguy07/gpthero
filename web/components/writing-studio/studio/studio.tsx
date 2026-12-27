@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BugButton } from "@/components/report/bug-button";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   Bold,
@@ -295,6 +296,7 @@ export function WritingStudio({
               />
             </label>
             <RecordingChip recorder={recorder} />
+            <BugButton />
             <button
               type="button"
               onClick={() => void newDocument()}

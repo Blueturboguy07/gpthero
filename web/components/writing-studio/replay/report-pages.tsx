@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BugButton } from "@/components/report/bug-button";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { ArrowRight, FileClock, Loader2, PenLine } from "lucide-react";
@@ -54,6 +55,7 @@ function Shell({ children, title = "Writing Report" }: { children: React.ReactNo
         <Link href="/authorship" className="flex items-center gap-2 rounded-md p-1 text-[14px] font-medium text-ink hover:bg-black/5">
           <GPTHeroMark className="size-6" /> GPTHero {title}
         </Link>
+        <BugButton className="ml-auto" />
       </header>
       <main className="flex-1 px-4 py-10 sm:px-6">{children}</main>
     </div>
