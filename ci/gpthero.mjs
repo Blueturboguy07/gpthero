@@ -16,6 +16,7 @@ for (const [size, width, height] of [["s", 320, 640], ["s375", 375, 740], ["m", 
     const name = `${at === hosted ? "signin" : ""}${path.replace(/\//g, "_") || "_"}`;
     await page.goto(at + path, { waitUntil: "load" }); await page.waitForTimeout(2600);
     await boxes(page, `${size} ${name}`);
+    if (name.startsWith("signin")) console.log(`SIGNIN ${size} ${name}: card=${await page.getByTestId("publik-gate").count()} headerSignIn=${await page.getByTestId("header-sign-in").count()}`);
     if (size === "s" || size === "w") await shot(page, `${size}-${name}`);
   }
   await page.close();
@@ -47,7 +48,7 @@ say(await page.getByRole("dialog", { name: "Report a Bug" }).isVisible(), "Enter
 await page.keyboard.press("Escape"); await page.waitForTimeout(300);
 say((await page.getByRole("dialog", { name: "Report a Bug" }).count()) === 0, "Escape closes it");
 await page.getByRole("button", { name: "Open menu" }).click(); await page.waitForTimeout(400);
-say((await page.getByRole("link", { name: "Report a bug" }).filter({ visible: true }).count()) <= 1, "menu: no header link left (the footer link is under the menu)");
+say((await page.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Report a bug" }).count()) === 0, "the menu has no old link");
 await shot(page, "s-menu");
 await browser.close();
 console.log(`FAULTS ${faults.length}`); process.exit(faults.length ? 1 : 0);
