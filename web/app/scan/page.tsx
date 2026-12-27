@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BugButton } from "@/components/report/bug-button";
 import { useEffect, useState } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { ResultView } from "@/components/scan/result-view";
@@ -42,16 +43,17 @@ export default function ScanPage() {
 
   return (
     <>
-      <header className="no-print flex h-14 shrink-0 items-center gap-4 border-b border-line bg-white px-4 sm:px-6">
+      <header className="no-print flex h-14 shrink-0 items-center gap-2 border-b border-line bg-white px-4 sm:gap-4 sm:px-6">
         <Wordmark size="sm" />
         <span className="hidden h-5 w-px bg-line sm:block" />
         <h1 className="min-w-0 flex-1 truncate text-[16px] font-medium text-ink">{scan ? scan.title : "New scan"}</h1>
         <span className="hidden rounded-full bg-gray-75 px-2.5 py-1 text-label-xs text-muted md:inline" title="This scan stays in this browser tab only.">Not saved to the dashboard</span>
+        <BugButton />
         <Link href="/dashboard" className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}>
-          <LayoutDashboard className="size-4" strokeWidth={1.75} /> Dashboard
+          <LayoutDashboard className="size-4" strokeWidth={1.75} /> <span className="max-sm:sr-only">Dashboard</span>
         </Link>
         <Link href="/" className={buttonClass("dark", "sm")}>
-          <Plus className="size-4" strokeWidth={2} /> New scan
+          <Plus className="size-4" strokeWidth={2} /> <span className="max-sm:sr-only">New scan</span>
         </Link>
       </header>
       {scan ? (

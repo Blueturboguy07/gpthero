@@ -10,6 +10,7 @@ import { ACCOUNT_LINKS, TOP_LINKS } from "./nav";
 import { NavLink } from "./nav-link";
 import { GPTHeroMark, Wordmark } from "./wordmark";
 import { usePublik } from "@/components/publik/publik-provider";
+import { BugButton } from "@/components/report/bug-button";
 
 /**
  * Site header (ui-spec.md section b): fixed 56px bar with two outside links (the repo, the creator),
@@ -59,17 +60,17 @@ export function SiteHeader() {
             </nav>
           </div>
 
-          <div className="hidden items-center gap-4 xl:flex">
-            <NavLink href={ACCOUNT_LINKS.bugReport.href} className={buttonClass("ghost", "sm", dark ? "text-white! hover:bg-white/10!" : undefined)}>
-              {ACCOUNT_LINKS.bugReport.label}
-            </NavLink>
-            <Link
-              href={ACCOUNT_LINKS.audience.href}
-              className={buttonClass("outline-green", "sm", dark ? "border-white/80! bg-transparent! text-white!" : undefined)}
-            >
-              {ACCOUNT_LINKS.audience.label}
-            </Link>
-            <AppButton className={buttonClass("dark", "sm", dark ? "bg-white! text-ink!" : undefined)} />
+          <div className="ml-auto flex items-center xl:ml-0 xl:gap-4">
+            <BugButton dark={dark} className="mr-2 xl:mr-0" />
+            <div className="hidden items-center gap-4 xl:flex">
+              <Link
+                href={ACCOUNT_LINKS.audience.href}
+                className={buttonClass("outline-green", "sm", dark ? "border-white/80! bg-transparent! text-white!" : undefined)}
+              >
+                {ACCOUNT_LINKS.audience.label}
+              </Link>
+              <AppButton className={buttonClass("dark", "sm", dark ? "bg-white! text-ink!" : undefined)} />
+            </div>
           </div>
 
           <button
@@ -129,14 +130,15 @@ function SubBrandHeader() {
         <div className="container-page flex h-16 items-center justify-between">
           <Link href="/ai-vision" className="flex items-center gap-2 rounded-md focus-ring">
             <GPTHeroMark className="size-6" />
-            <span className="text-[20px] font-semibold tracking-[-0.4px] text-ink">AI Vision</span>
-            <span className="text-[14px] text-muted">by GPTHero</span>
+            <span className="whitespace-nowrap text-[20px] font-semibold tracking-[-0.4px] text-ink">AI Vision</span>
+            <span className="text-[14px] text-muted max-sm:hidden">by GPTHero</span>
           </Link>
           <div className="flex items-center gap-2">
+            <BugButton />
             <Link href="/" className="hidden h-9 items-center rounded-full px-4 text-[14px] text-ink hover:bg-black/5 sm:inline-flex">
               GPTHero home
             </Link>
-            <Link href="/dashboard" className="inline-flex h-9 items-center rounded-full bg-blue-500 px-4 text-[14px] font-medium text-white hover:bg-blue-600">
+            <Link href="/dashboard" className="inline-flex h-9 items-center whitespace-nowrap rounded-full bg-blue-500 px-4 text-[14px] font-medium text-white hover:bg-blue-600">
               Scan a text
             </Link>
           </div>
@@ -177,9 +179,6 @@ function MobileSheet({ onClose }: { onClose: () => void }) {
               {l.label}
             </NavLink>
           ))}
-          <NavLink href={ACCOUNT_LINKS.bugReport.href} className={cn(row, "border-b-0")}>
-            {ACCOUNT_LINKS.bugReport.label}
-          </NavLink>
         </nav>
       </div>
     </div>

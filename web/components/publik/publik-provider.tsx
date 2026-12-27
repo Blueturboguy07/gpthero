@@ -7,6 +7,7 @@
 //   <PublikGate>    a centered "Sign in with publik" card in place of its children until the person signed in
 //   The notice      "Get a plan" after a 402, or "publik is not reachable" with Retry (lib/publik/client.ts)
 
+import { BugButton } from "@/components/report/bug-button";
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -97,6 +98,7 @@ export function PublikGate({ children }: { children: ReactNode }) {
   if (!s.hosted || s.state === "claimed") return <>{children}</>;
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-6">
+      <BugButton floating />
       <div className="w-full max-w-[400px] rounded-2xl border border-line bg-white p-8 text-center shadow-depth1" data-testid="publik-gate">
         {s.state === "loading" ? (
           <Spinner className="mx-auto size-5 text-muted" />

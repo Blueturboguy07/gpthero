@@ -24,6 +24,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const seq = useRef(0);
   const toast = useCallback((t: ToastOptions) => {
     const id = ++seq.current;
+    // The error texts that the app shows go with a bug report (keys, paths and quoted text are taken out).
+    if (t.kind === "error" && typeof t.message === "string") globalThis.PublikReport?.note(t.message);
     setItems((s) => [...s.slice(-3), { duration: 5000, kind: "info", ...t, id }]);
   }, []);
   const close = useCallback((id: number) => setItems((s) => s.filter((x) => x.id !== id)), []);

@@ -18,7 +18,7 @@ export default function Page() {
   return (
     <LegalPage
       title="Privacy policy"
-      updated="December 14, 2026"
+      updated="December 27, 2026"
       intro="GPTHero is software that you run yourself. This page explains what the software stores and where it sends data. The short answer: the AI scan stays on your computer. The plagiarism check sends short search phrases to public services."
       sections={[
         { id: "scope", title: "Who this covers", body: (<p>This policy describes the GPTHero software. It does not describe a hosted service, because the project does not run one. If someone else hosts GPTHero for you, that host sets its own rules.</p>) },
@@ -44,7 +44,7 @@ export default function Page() {
             </>
           ),
         },
-        { id: "text", title: "What happens to your text", body: (<><p>The web app sends your text to the GPTHero engine, which runs on the same computer or on a server that you choose. For the AI scan, the engine scores the text and returns the result. It does not keep the text, unless you said yes to the training store and labeled the text. The engine keeps text only for the features in section 2.</p><p>Features with a language model call a local Ollama server. Live Detection turns audio into text inside the browser. The audio never leaves it.</p></>) },
+        { id: "text", title: "What happens to your text", body: (<><p>The web app sends your text to the GPTHero engine, which runs on the same computer or on a server that you choose. For the AI scan, the engine scores the text and returns the result. It does not keep the text, unless you said yes to the training store and labeled the text. The engine keeps text only for the features in section 2.</p><p>Features with a language model call a local Ollama server. Live Detection turns audio into text inside the browser. The audio never leaves it.</p><p>&quot;Report a Bug&quot; (the bug button) sends your report from your browser to publik: what you write, the screenshots that you add, your email if you give one, and the lines under &quot;Also sent&quot;. It never adds your text or your files by itself.</p></>) },
         {
           id: "third",
           title: "Outside services",
@@ -76,7 +76,7 @@ function HostedPolicy() {
   return (
     <LegalPage
       title="Privacy policy"
-      updated="December 17, 2026"
+      updated="December 27, 2026"
       intro="This page covers the hosted version of GPTHero, which you open on the web and use with your publik account. It explains what GPTHero stores and where it sends your text. The short answer: a scan sends your text to GPTHero's detector on its own server, through the publik API. publik handles the sign-in and the payment."
       sections={[
         { id: "scope", title: "Who this covers", body: (<p>This policy describes the hosted version of GPTHero. The open-source version that you run yourself has its own rules: there, the AI scan stays on your computer.</p>) },
@@ -95,7 +95,7 @@ function HostedPolicy() {
             </>
           ),
         },
-        { id: "text", title: "What happens to your text", body: (<><p>An AI scan sends your text to GPTHero&apos;s detector on its own server, through the publik API. The detector scores the text and returns the result. publik bills the scan to your publik balance.</p><p>Features with a language model (grammar check, Expert Feedback, the claim check, chat about a text) send your text to the language model providers that publik uses, through the publik API. Live Detection turns audio into text inside the browser. The audio never leaves it.</p></>) },
+        { id: "text", title: "What happens to your text", body: (<><p>An AI scan sends your text to GPTHero&apos;s detector on its own server, through the publik API. The detector scores the text and returns the result. publik bills the scan to your publik balance.</p><p>Features with a language model (grammar check, Expert Feedback, the claim check, chat about a text) send your text to the language model providers that publik uses, through the publik API. Live Detection turns audio into text inside the browser. The audio never leaves it.</p><p>&quot;Report a Bug&quot; (the bug button) sends your report from your browser to publik: what you write, the screenshots that you add, your email if you give one, and the lines under &quot;Also sent&quot;. It never adds your text or your files by itself.</p></>) },
         { id: "publik", title: "publik", body: (<p>publik signs you in and handles the payment. GPTHero gets a key for your publik account from publik and keeps it on its server only. Your browser never gets the key. publik&apos;s own privacy policy covers what publik stores.</p>) },
         {
           id: "third",

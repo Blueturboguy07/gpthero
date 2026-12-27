@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BugButton } from "@/components/report/bug-button";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState } from "react";
 import { Activity, Check, ChevronRight, Link2, Loader2, MessageSquareText, PenLine, ScanSearch, Trash2, X } from "lucide-react";
@@ -50,6 +51,7 @@ export function WritingReport({ rec, shared = false }: { rec: ReplayRecord; shar
         <ChevronRight className="size-4 text-muted" />
         <h1 className="min-w-0 flex-1 truncate text-[14px] text-ink">{rec.title || "Untitled Document"}</h1>
         {shared ? <span className="hidden rounded-full bg-gray-75 px-2 py-0.5 text-[12px] text-muted sm:inline">Shared view</span> : null}
+        <BugButton />
         <button
           type="button"
           onClick={async () => {

@@ -15,7 +15,6 @@ export const TOP_LINKS = [
 
 // GPTHero has no accounts: one button opens the app (the dashboard).
 export const ACCOUNT_LINKS = {
-  bugReport: { label: "Report a bug", href: BUG_REPORT_URL },
   audience: { label: "For educators", href: "/educators" },
   openApp: { label: "Open the app", href: "/dashboard" },
 };
