@@ -97,7 +97,7 @@ export function TopBar() {
           />
         )}
       </div>
-      <div className="flex shrink-0 items-center gap-4">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-4">
         <WordsScanned className="hidden sm:block" />
         <BugButton />
         <Tooltip content="Settings" side="bottom" width={84}>
