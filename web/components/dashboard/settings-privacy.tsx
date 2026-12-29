@@ -43,8 +43,8 @@ function HostedPrivacySettings() {
           <p>Scan history in the hosted version is temporary. The server can delete it at any time.</p>
         </div>
         <div className="my-5 h-px bg-gray-100" />
-        <SwitchRow label="Ask me who wrote each text" checked={!prefs.asksOff} onToggle={() => setQuestionsOn(prefs.asksOff)}>
-          <p>A question after each AI scan, a few seconds after the result shows. Your answer does not change the result.</p>
+        <SwitchRow label="Ask me who wrote my texts" checked={!prefs.asksOff} onToggle={() => setQuestionsOn(prefs.asksOff)}>
+          <p>A question for your first 3 texts, then for every 5th text. It shows a few seconds after the result of an AI scan. Your answer does not change the result.</p>
           <p>After your answer, GPTHero also asks if you want to share the result in its public dataset. Off: neither question shows.</p>
         </SwitchRow>
         <div className="mt-5">
@@ -180,8 +180,8 @@ function LocalPrivacySettings() {
 
         <div className="my-5 h-px bg-gray-100" />
 
-        <SwitchRow label="Ask me who wrote each text" checked={!prefs.asksOff} onToggle={() => setQuestionsOn(prefs.asksOff)}>
-          <p>A question after each AI scan, a few seconds after the result shows. Your answer does not change the result.</p>
+        <SwitchRow label="Ask me who wrote my texts" checked={!prefs.asksOff} onToggle={() => setQuestionsOn(prefs.asksOff)}>
+          <p>A question for your first 3 texts, then for every 5th text. It shows a few seconds after the result of an AI scan. Your answer does not change the result.</p>
           <p>After your answer, GPTHero also asks if you want to share the result in its public dataset. Off: neither question shows.</p>
           {paused ? <p>The question is paused for {paused === 1 ? "1 more day" : `${paused} more days`} after 3 skips. Turn the switch off and on to ask again now.</p> : null}
         </SwitchRow>
