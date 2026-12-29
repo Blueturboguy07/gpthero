@@ -366,7 +366,11 @@ def _publik_error(status: int, raw: bytes, key: str | None) -> Exception:
         details = {k: err.get(k) for k in ("top_up_url", "plan_embed_url", "embed_url") if isinstance(err.get(k), str)}
         return LLMError("insufficient_credit", msg or "Not enough publik balance for this feature.", 402, details)
     if status in (401, 403):
-        return LLMError("sign_in_required", _SIGN_IN, 401)
+        if isinstance(err.get("type"), str):
+            return LLMError("sign_in_required", _SIGN_IN, 401)
+        # Not publik's own answer (that is always JSON with a type): the attack protection in front of publik took this
+        # server for an attacker. It ends after some minutes, and a new sign-in does not help.
+        return LLMError("llm_unavailable", _BUSY, 503, {"status": status, "blocked": True})
     if status in (408, 429):
         return LLMError("llm_unavailable", "The language model service is busy. Try again in a minute.", 503,
                         {"status": status})
@@ -379,7 +383,24 @@ def _publik_error(status: int, raw: bytes, key: str | None) -> Exception:
                     {"status": status})
 
 
+# The hosted version calls publik for all its users from a few addresses. On 2026-12-22, 12-23 and 12-29 Vercel's
+# attack protection answered 403 with a web page for 2 to 5 minutes. Wait and try again before the person sees it.
+_BUSY = "The language model service is busy. Try again in a minute."
+_BLOCK_WAITS = (3.0, 8.0, 15.0)
+
+
 def _publik_open(body: dict, key: str, timeout: float):
+    for wait in _BLOCK_WAITS:
+        try:
+            return _publik_open_once(body, key, timeout)
+        except LLMError as e:
+            if not (e.details or {}).get("blocked"):
+                raise
+        time.sleep(wait)
+    return _publik_open_once(body, key, timeout)
+
+
+def _publik_open_once(body: dict, key: str, timeout: float):
     req = urllib.request.Request(
         publik_base() + "/chat/completions",
         data=json.dumps(body).encode("utf-8"),
@@ -387,6 +408,7 @@ def _publik_open(body: dict, key: str, timeout: float):
             "Content-Type": "application/json",
             "Accept": "text/event-stream" if body.get("stream") else "application/json",
             "Authorization": "Bearer " + key,
+            "User-Agent": "GPTHero-engine (+https://www.gpthero.app)",
         },
         method="POST",
     )

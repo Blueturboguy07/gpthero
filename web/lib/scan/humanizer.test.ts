@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
-import { clearRun, getRun, playRun, startRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
+import { busyWait, clearRun, getRun, pauseRun, playRun, startRun, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
+import { EngineError } from "./types";
 import { changedRanges, changedWordCount } from "./word-diff";
 
 let seed = 1;
@@ -191,6 +192,66 @@ test("no change: the only version is the original, byte for byte", async () => {
   const s = await settled();
   assert.equal(s.versions.length, 1);
   assert.equal(joinParts(s.parts, s.bodies), long);
+});
+
+const busyStep = (fails: number, seen: string[]): StepFn => async (req) => {
+  seen.push(req.step);
+  if (seen.length <= fails) throw new EngineError(503, "publik_busy", "publik is busy right now. Try again in a minute.");
+  return { step: req.step, round: req.round, text: req.text, changed: false, class: "human", ai_probability: 0.1 };
+};
+
+test("publik is busy: the run says so, waits, and goes on with the same step", async () => {
+  busyWait.ms = 5;
+  const seen: string[] = [];
+  let waited = 0;
+  const off = subscribe(() => void (getRun()?.waiting && getRun()?.status === "running" && waited++));
+  startRun({ original: block(120), stepFn: busyStep(3, seen) });
+  const s = await settled();
+  off();
+  assert.equal(s.status, "done");
+  assert.equal(s.waiting, false);
+  assert.ok(waited >= 3);
+  assert.deepEqual(seen.slice(0, 4), ["styles", "styles", "styles", "styles"]);
+  clearRun();
+});
+
+test("publik stays busy: after the last try the run stops with the busy message, and Try again goes on", async () => {
+  busyWait.ms = 1;
+  const seen: string[] = [];
+  startRun({ original: block(120), stepFn: busyStep(busyWait.tries + 1, seen) });
+  let s = await settled();
+  assert.equal(s.status, "error");
+  assert.equal(s.error?.code, "publik_busy");
+  assert.equal(s.waiting, false);
+  assert.equal(seen.length, busyWait.tries + 1);
+  playRun();
+  s = await settled();
+  assert.equal(s.status, "done");
+  clearRun();
+});
+
+test("Pause and Stop work while the run waits for publik", async () => {
+  busyWait.ms = 40;
+  const seen: string[] = [];
+  startRun({ original: block(120), stepFn: busyStep(1, seen) });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(getRun()?.waiting, true);
+  pauseRun();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(getRun()?.status, "paused");
+  assert.equal(getRun()?.inFlight, false);
+  assert.equal(seen.length, 1);
+  playRun();
+  assert.equal((await settled()).status, "done");
+  startRun({ original: block(120), stepFn: busyStep(99, seen) });
+  await new Promise((r) => setTimeout(r, 10));
+  const n = seen.length;
+  stopRun();
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(getRun()?.status, "stopped");
+  assert.equal(getRun()?.waiting, false);
+  assert.equal(seen.length, n);
+  clearRun();
 });
 
 test("a part that grows over the limit stays as it was", async () => {
