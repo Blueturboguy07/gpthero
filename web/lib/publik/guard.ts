@@ -5,6 +5,7 @@ import { sessionFrom, withCookies, type PublikSession } from "./cookie-store";
 import { ensureUser, keyFor, trackActive } from "./server";
 
 export const SIGN_IN_MESSAGE = "Sign in with publik to use GPTHero.";
+export const BUSY_MESSAGE = "publik is busy right now. Try again in a minute.";
 const CLAIMED_RECHECK_MS = 10 * 60_000;
 
 export function signInRequired(session?: PublikSession): Response {
@@ -47,6 +48,22 @@ export async function claimedUser(req: Request): Promise<Guard> {
   if (!key) return { ok: false, response: signInRequired(session) };
   await trackActive(session.store, session.userId, after);
   return { ok: true, session, userId: session.userId, key };
+}
+
+/**
+ * The engine says that publik refused the person's key: read GET /wallet with it now.
+ *   "yes"  the key works, so something else stopped the call
+ *   "no"   publik ended this key: the record is a new install and the sign-in shows again
+ *   "?"    publik did not answer (the record stays as it is)
+ */
+export async function stillSignedIn(session: PublikSession): Promise<"yes" | "no" | "?"> {
+  const rec = session.store.current();
+  if (!rec) return "no";
+  await session.store.set(session.userId, { ...rec, checkedAt: 0 });
+  const s = await ensureUser(session.store, session.userId);
+  if (s.state === "unreachable") return "?";
+  if (s.state !== "claimed") return "no";
+  return session.store.current()?.checkedAt ? "yes" : "?";
 }
 
 /** publik refused the person's key (401 or 403): the record is not signed in any more. The next state check reads

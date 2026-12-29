@@ -15,6 +15,7 @@
 // (the text of the selected version) read the same state. One run at a time.
 
 import { useSyncExternalStore } from "react";
+import { isHostedClient } from "@/lib/publik/client";
 import { engineFetch, errorMessage } from "./engine";
 import { HUMANIZER_MAX_WORDS, humanizerWords, joinParts, splitForHumanizer, type TextPart } from "./humanizer-parts";
 import { EngineError, type DocClass } from "./types";
@@ -136,6 +137,8 @@ export interface HumanizerRun {
   inFlight: boolean;
   /** Pause was pressed while a request was in flight: the run pauses when it ends. */
   pausing: boolean;
+  /** publik is busy: the run tries the step again by itself */
+  waiting?: boolean;
   stepStartedAt: number | null;
   versions: Version[];
   /** index of the selected version (the document pane shows it) */
@@ -163,7 +166,26 @@ export const engineStep: StepFn = async (req, signal) => {
 };
 
 /** Errors that the publik layer already reports with its own notice (sign-in frame, "Get a plan"). */
-export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable"];
+export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable", "publik_busy"];
+
+/** publik (or the model behind it) is busy for some minutes: the run waits and tries the same step again by itself.
+ *  In the local version, llm_unavailable means that Ollama is not running: the person must see that at once. */
+const isBusy = (code: string) => code === "publik_busy" || (code === "llm_unavailable" && isHostedClient());
+/** 20 tries, 20 s apart: longer than the longest block that we saw (5 minutes). Tests change `ms`. */
+export const busyWait = { ms: 20_000, tries: 20 };
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((done) => {
+    const end = () => {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", end);
+      done();
+    };
+    const timer = setTimeout(end, ms);
+    signal.addEventListener("abort", end);
+    if (signal.aborted) end();
+  });
+}
 
 let state: HumanizerRun | null = null;
 let seq = 0;
@@ -258,19 +280,32 @@ async function loop(runId: number) {
     if (s.step === "review" && s.points?.length) req.points = s.points;
     set({ inFlight: true, stepStartedAt: Date.now(), error: null });
     let ans: StepAnswer;
-    try {
-      ans = await stepFn(req, ac.signal);
-    } catch (e) {
-      if (state?.id !== runId) return;
-      if (ac.signal.aborted || (e as Error)?.name === "AbortError") {
-        // Stop (or a new run) aborted the request: the step is not recorded.
-        set({ inFlight: false, stepStartedAt: null });
+    for (let busy = 0; ; ) {
+      try {
+        ans = await stepFn(req, ac.signal);
+        break;
+      } catch (e) {
+        if (state?.id !== runId) return;
+        if (ac.signal.aborted || (e as Error)?.name === "AbortError") {
+          // Stop (or a new run) aborted the request: the step is not recorded.
+          set({ inFlight: false, waiting: false, stepStartedAt: null });
+          return;
+        }
+        const code = e instanceof EngineError ? e.code : "error";
+        if (isBusy(code) && busy < busyWait.tries && !state.pausing) {
+          busy++;
+          set({ waiting: true });
+          await sleep(busyWait.ms, ac.signal);
+          if (state?.id !== runId || ac.signal.aborted) return;
+          if (!state.pausing) continue;
+          set({ inFlight: false, waiting: false, pausing: false, stepStartedAt: null, status: "paused" });
+          return;
+        }
+        set({ inFlight: false, waiting: false, pausing: false, stepStartedAt: null, status: "error", error: { code, message: errorMessage(e) } });
         return;
       }
-      const code = e instanceof EngineError ? e.code : "error";
-      set({ inFlight: false, pausing: false, stepStartedAt: null, status: "error", error: { code, message: errorMessage(e) } });
-      return;
     }
+    if (state?.waiting) set({ waiting: false });
     if (state?.id !== runId || ac.signal.aborted) return;
     controller = null;
     apply(ans);
@@ -420,7 +455,7 @@ export function stopRun() {
   if (!s || s.status === "done" || s.status === "stopped") return;
   controller?.abort();
   controller = null;
-  set({ status: "stopped", outcome: "stopped", inFlight: false, pausing: false, stepStartedAt: null });
+  set({ status: "stopped", outcome: "stopped", inFlight: false, waiting: false, pausing: false, stepStartedAt: null });
 }
 
 export function selectVersion(i: number) {

@@ -326,6 +326,8 @@ function NowLine({ run }: { run: HumanizerRun }) {
           ? "Add credit to your publik balance, then press Try again."
           : code === "publik_unreachable"
             ? "publik did not answer. Press Try again."
+            : code === "publik_busy"
+              ? "publik is busy right now. Press Try again in a minute."
             : run.error?.message || "The step did not finish.";
     line = (
       <span className={cn(QUIET_CODES.includes(code) ? "text-ink" : "text-red-500")}>
@@ -334,6 +336,8 @@ function NowLine({ run }: { run: HumanizerRun }) {
     );
   } else if (run.status === "paused") {
     line = `Paused. Press Play to continue with ${STEP_NAME[run.step]}.`;
+  } else if (run.waiting) {
+    line = "publik is busy right now. The humanizer goes on by itself.";
   } else if (run.pausing) {
     line = `Pausing when ${STEP_NAME[run.step]} ends.`;
   } else {

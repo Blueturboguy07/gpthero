@@ -149,6 +149,27 @@ def test_401_and_missing_key_need_sign_in(publik):
     assert st["ok"] is True and st["default_model"] == "publik-fast"
 
 
+def test_a_block_in_front_of_publik_is_no_sign_in_fault(publik, monkeypatch):
+    """2026-12-29: Vercel's attack protection answered 403 with a web page, and signed-in people were told to sign in."""
+    waits = []
+    monkeypatch.setattr(publik.time, "sleep", waits.append)
+    mode(chat="blocked")
+    with pytest.raises(publik.LLMError) as e:
+        publik.chat([{"role": "user", "content": "hi"}])
+    assert e.value.code == "llm_unavailable" and e.value.status == 503
+    assert waits == list(publik._BLOCK_WAITS)
+    with pytest.raises(publik.LLMError) as e:
+        next(publik.chat([{"role": "user", "content": "hi"}], stream=True))
+    assert e.value.code == "llm_unavailable"
+    # a short block: the third call goes through, and the person sees nothing of it
+    waits.clear()
+    with mock_publik.LOCK:
+        mock_publik.STATE["calls"]["chat"] = 0
+    mode(chat="blocked:2")
+    assert publik.chat([{"role": "user", "content": "hi"}]).content
+    assert waits == list(publik._BLOCK_WAITS[:2])
+
+
 def test_unreachable_and_busy(publik, monkeypatch):
     monkeypatch.setenv("LITMUS_PUBLIK_API", "http://127.0.0.1:9/api/v1")  # nothing listens on port 9
     with pytest.raises(publik.LLMError) as e:

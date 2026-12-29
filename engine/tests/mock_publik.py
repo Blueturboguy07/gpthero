@@ -16,7 +16,7 @@ publik endpoints (only the fields that GPTHero reads):
 Test endpoints (not publik):
     POST /__test/claim      {"all": true}: every install is signed in. {"latest": true}: only the newest one.
     POST /__test/unclaim    every install is anonymous again
-    POST /__test/mode       {"detect": "ok"|"402"|"401"|"500", "chat": "ok"|"402"|"401",
+    POST /__test/mode       {"detect": "ok"|"402"|"401"|"500"|"blocked", "chat": "ok"|"402"|"401"|"blocked"|"blocked:N",
                              "json_schema": "ok"|"refuse", "wallet": "ok"|"500"}
     POST /__test/reset      forget every install and set every mode to "ok"
     GET  /__test/stats      counts (installs, claimed, calls per route), the last chat request without its key,
@@ -177,6 +177,16 @@ class Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, typ: str, message: str, **extra) -> None:
         self._send(status, {"error": {"type": typ, "message": message, **extra}})
 
+    def _blocked(self) -> None:
+        """What the attack protection in front of publik answers: 403 with a web page, not publik's JSON."""
+        raw = b"<!DOCTYPE html><title>Vercel Security Checkpoint</title>"
+        self.send_response(403)
+        self.send_header("content-type", "text/html; charset=utf-8")
+        self.send_header("x-vercel-mitigated", "challenge")
+        self.send_header("content-length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
     def _install(self):
         """(install_id, record) for the Bearer key, or None after answering 401."""
         auth = self.headers.get("Authorization") or ""
@@ -265,6 +275,8 @@ class Handler(BaseHTTPRequestHandler):
             mode = STATE["mode"]["detect"]
             if mode == "402" or not rec["claimed"]:
                 return self._need_credit(iid, rec)
+            if mode == "blocked":
+                return self._blocked()
             if mode == "401":
                 return self._error(401, "key_revoked", "This publik key was revoked.")
             if mode == "500":
@@ -292,6 +304,8 @@ class Handler(BaseHTTPRequestHandler):
             mode = STATE["mode"]["chat"]
             if mode == "402" or not rec["claimed"]:
                 return self._need_credit(iid, rec)
+            if mode == "blocked" or (mode.startswith("blocked:") and STATE["calls"].get("chat", 0) <= int(mode[8:])):
+                return self._blocked()
             if mode == "401":
                 return self._error(401, "key_revoked", "This publik key was revoked.")
             if rf.get("type") == "json_schema" and STATE["mode"]["json_schema"] == "refuse":
