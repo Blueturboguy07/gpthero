@@ -32,3 +32,16 @@ test("no text of a person goes with a report", () => {
   assert.match(code, /errors: false/);
   assert.match(code, /platform: "web"/);
 });
+
+test("the onboarding step: on the pages of the app, after the sign-in, when nothing is busy", async () => {
+  const code = read("components/report/bug-button.tsx");
+  assert.match(code, /isStepPage\(path\) \? PublikReport\.step\(\{ ready: quiet \}\)/);
+  assert.match(code, /state === "claimed" && !s\.framing && !document\.querySelector\('\[aria-busy="true"\]'\)/);
+  const { isStepPage } = await import("../components/report/page-name.ts");
+  for (const path of ["/dashboard", "/dashboard/scans/abc", "/scan", "/plagiarism-checker/scan"]) assert.ok(isStepPage(path), path);
+  for (const path of ["/", "/pricing", "/plagiarism-checker", "/authorship/write", "/scanx"]) assert.ok(!isStepPage(path), path);
+});
+
+test("the report page asks for ideas and promises an answer", () => {
+  assert.match(read("components/report/publik-report.js"), /What went wrong, or what is your idea\?/);
+});

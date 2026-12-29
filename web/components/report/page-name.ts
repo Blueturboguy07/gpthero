@@ -4,6 +4,11 @@ export function pageName(path: string): string {
   return ROUTES.includes(name) ? name : "other";
 }
 
+/** A page that can show the onboarding step: the dashboard and the two scan pages. */
+export function isStepPage(path: string): boolean {
+  return /^\/(dashboard|scan|plagiarism-checker\/scan)(\/|$)/.test(path);
+}
+
 const ROUTES = [
   "/",
   "/ai-vision", "/ai-vocabulary", "/ai-vocabulary/editor", "/authorship", "/authorship/write", "/chrome-extension",
