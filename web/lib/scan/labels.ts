@@ -9,6 +9,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { isHostedClient } from "@/lib/publik/client";
 import aiTools from "./ai-tools.json";
+import { textCounter } from "./ask-rule";
 import type { DetectResult } from "./types";
 
 export type SourceValue = "self" | "ai" | "mixed" | "not_mine";
@@ -34,7 +35,8 @@ export interface SourceAnswer {
   /** 0: asked before the result page opened; 1: asked while the result shows */
   verdict_visible: 0 | 1;
   ask_mode: "row";
-  p_ask: 1;
+  /** share of texts like this one that get the question (lib/scan/ask-rule.ts) */
+  p_ask: number;
   wording_version: "row-v1" | "after-v1";
   order_variant: "fixed";
   skips_before: number;
@@ -97,6 +99,8 @@ const KEYS = {
   install: "litmus:labels:install-id",
   prefs: "litmus:labels:prefs",
   card: "litmus:labels:consent-card",
+  /** number of texts with a new AI scan (lib/scan/ask-rule.ts) */
+  texts: "litmus:labels:texts",
   /** Test flag: "1" sends every label call to a path that does not exist (proves that scans still work). */
   testBreak: "litmus:labels:test-break",
 };
@@ -198,7 +202,7 @@ async function call<T>(path: string, init: { method?: string; json?: unknown; qu
 // ------------------------------------------------------------------ question settings (localStorage)
 
 export interface LabelPrefs {
-  /** "Never ask me" / Settings > Privacy "Ask me who wrote each text" off */
+  /** "Never ask me" / Settings > Privacy "Ask me who wrote my texts" off */
   asksOff: boolean;
   /** Skip clicks in a row */
   skips: number;
@@ -252,8 +256,16 @@ export function useLabelPrefs(): LabelPrefs {
   return useSyncExternalStore(subscribePrefs, getPrefs, () => SERVER_PREFS);
 }
 
+const texts = textCounter(ls, KEYS.texts);
+
+/** Count one more text with a new AI scan. Returns its number in this browser. */
+export function countText(): number {
+  return texts.next();
+}
+
 /** Turn the "who wrote this text?" question on or off (also stored with the install in the engine). */
 export function setQuestionsOn(on: boolean) {
+  if (on) texts.skipFirst();
   setPrefs({ ...getPrefs(), asksOff: !on, skips: 0, pausedUntil: on ? 0 : getPrefs().pausedUntil });
   call("consent", { json: { install_id: installId(), asks_off: !on } }).catch(() => {});
 }

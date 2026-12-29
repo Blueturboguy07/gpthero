@@ -18,7 +18,7 @@ const REVEAL_MS = 2500;
 /**
  * Result workspace for scans started on the public pages. No account:
  * the scan and the result live in this browser tab (sessionStorage).
- * 2.5 s after an AI result shows, a required dialog asks who wrote the text, then whether to share the result
+ * 2.5 s after the result of some AI scans (lib/scan/ask-rule.ts), a required dialog asks who wrote the text, then whether to share the result
  * (who-wrote-dialog.tsx). After it closes (or 2.5 s after the result when no dialog shows), the "Humanize this
  * text" dock slides down over the document for "ai" and "mixed" results.
  */
@@ -31,7 +31,7 @@ export default function ScanPage() {
   useEffect(() => {
     if (!resultId) return;
     const t = setTimeout(() => {
-      // "Ask me who wrote each text" was turned off after the scan: send the waiting record without an answer.
+      // "Ask me who wrote my texts" was turned off after the scan: send the waiting record without an answer.
       const s = getScan();
       if (s?.id === resultId && s.ask === "pending" && labelPrefs().asksOff) answerScan(resultId, null);
       setRevealedFor(resultId);

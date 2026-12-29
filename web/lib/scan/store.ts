@@ -5,8 +5,9 @@
 // /scan. The finished scan is also kept in sessionStorage (reload-safe).
 
 import { useSyncExternalStore } from "react";
+import { askChance, isAsked } from "./ask-rule";
 import { detect, errorMessage } from "./engine";
-import { labelPrefs, recordScan, type InputKind, type SourceAnswer } from "./labels";
+import { countText, labelPrefs, recordScan, type InputKind, type SourceAnswer } from "./labels";
 import type { DetectResult } from "./types";
 import { EngineError } from "./types";
 
@@ -39,6 +40,8 @@ export interface ScanRecord {
    * (answerScan). "done": the question was answered (or not needed). Absent: the scan asks nothing.
    */
   ask?: "pending" | "done";
+  /** p_ask of the answer of this scan (only with `ask`) */
+  pAsk?: number;
   /** the answer of the second step of the dialog ("Share this result to improve GPTHero?"), this scan only */
   shared?: "yes" | "no";
 }
@@ -99,8 +102,9 @@ let controller: AbortController | null = null;
  * Start a scan. Resolves with the finished record (also on error).
  * `answer` (optional, before the verdict) is read when the AI result arrives. A finished AI scan is recorded in
  * the labels store, fire and forget (lib/scan/labels.ts): it never delays the result. A first scan of kind "ai"
- * without an answer gets `ask: "pending"` (unless "Ask me who wrote each text" is off): /scan asks the question
- * after the result, and the record goes to the store with the answer (answerScan).
+ * without an answer counts as one text. Some texts (lib/scan/ask-rule.ts) get `ask: "pending"` (none when "Ask me
+ * who wrote my texts" is off): /scan asks the question after the result, and the record goes to the store with the
+ * answer (answerScan). Each other scan sends its record at once, without an answer.
  */
 export async function startScan(opts: {
   text: string;
@@ -132,8 +136,12 @@ export async function startScan(opts: {
       if (current?.id !== id) return current!;
       const answer = opts.parentId ? null : (opts.answer?.() ?? null);
       const inputKind: InputKind = opts.parentId ? "rescan" : opts.inputKind || "paste";
-      const ask = kind === "ai" && !opts.parentId && !answer && !labelPrefs().asksOff;
-      set({ ...base, status: "done", result, finishedAt: Date.now(), answer, inputKind, ...(ask ? { ask: "pending" as const } : {}) });
+      const fresh = kind === "ai" && !opts.parentId && !answer;
+      // Count also while the question is off, so that the number stays true.
+      const textNo = fresh ? countText() : 0;
+      const ask = fresh && isAsked(textNo) && !labelPrefs().asksOff;
+      const asking = ask ? { ask: "pending" as const, pAsk: askChance(textNo) } : {};
+      set({ ...base, status: "done", result, finishedAt: Date.now(), answer, inputKind, ...asking });
       if (!ask)
         recordScan({
           scanId: id,
@@ -157,9 +165,10 @@ export async function startScan(opts: {
  * The answer of the question after the result (null: the question did not show, for example because it was
  * turned off). Sends the waiting labels record with the answer, once per scan.
  */
-export function answerScan(id: string, answer: SourceAnswer | null) {
+export function answerScan(id: string, given: SourceAnswer | null) {
   load();
   if (current?.id !== id || current.ask !== "pending" || !current.result) return;
+  const answer = given && { ...given, p_ask: current.pAsk ?? 1 };
   set({ ...current, ask: "done", answer });
   recordScan({
     scanId: id,
@@ -195,7 +204,7 @@ export function clearAnswer(id: string) {
 export function resumeIfNeeded() {
   load();
   if (current && current.status === "running" && !controller) {
-    void startScan({ text: current.text, title: current.title, kind: current.kind });
+    void startScan({ text: current.text, title: current.title, kind: current.kind, parentId: current.parentId });
   }
 }
 
