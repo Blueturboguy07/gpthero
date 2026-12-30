@@ -108,7 +108,6 @@ const TIMEOUT_MS = 2000;
 const PAUSE_AFTER_SKIPS = 3;
 const PAUSE_MS = 7 * 24 * 3600 * 1000;
 const REASK_MS = 30 * 24 * 3600 * 1000;
-const DAY_MS = 24 * 3600 * 1000;
 
 function ls(): Storage | null {
   try {
@@ -233,6 +232,9 @@ function setPrefs(next: LabelPrefs) {
 
 /** The question settings now (outside React). */
 export function labelPrefs(): LabelPrefs {
+  // Read again: another tab can have changed the settings since this page loaded.
+  const stored = readJson<LabelPrefs | null>(KEYS.prefs, null);
+  if (stored) prefs = withPaused({ ...DEFAULT_PREFS, ...stored });
   return getPrefs();
 }
 
@@ -265,7 +267,6 @@ export function countText(): number {
 
 /** Turn the "who wrote this text?" question on or off (also stored with the install in the engine). */
 export function setQuestionsOn(on: boolean) {
-  if (on) texts.skipFirst();
   setPrefs({ ...getPrefs(), asksOff: !on, skips: 0, pausedUntil: on ? 0 : getPrefs().pausedUntil });
   call("consent", { json: { install_id: installId(), asks_off: !on } }).catch(() => {});
 }
@@ -510,9 +511,4 @@ export function myCounts(): Promise<StoredCounts> {
 
 export function deleteMine(): Promise<{ deleted: Record<string, number> }> {
   return call("mine", { method: "DELETE", query: { install_id: installId() } });
-}
-
-/** Days until the row shows again after a pause (0 when not paused). */
-export function pauseDaysLeft(p: LabelPrefs): number {
-  return p.paused ? Math.max(1, Math.ceil((p.pausedUntil - Date.now()) / DAY_MS)) : 0;
 }
