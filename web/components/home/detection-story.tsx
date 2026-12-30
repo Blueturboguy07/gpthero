@@ -135,6 +135,7 @@ function Visual({ step, boundary, setBoundary, dots }: { step: number; boundary:
         </text>
       </g>
       {dots.map((d, i) => {
+        // Two decimals: the server and the browser can differ in the last digit of exp, log and cos.
         const p = pos(d);
         return (
           <circle
@@ -142,7 +143,7 @@ function Visual({ step, boundary, setBoundary, dots }: { step: number; boundary:
             r="9"
             fill={d.kind === "human" ? "#38966D" : "#E5B92F"}
             opacity="0.85"
-            style={{ transform: `translate(${p.x}px, ${p.y}px)`, transition: `transform 650ms cubic-bezier(.4,0,.2,1) ${(i % 12) * 12}ms` }}
+            style={{ transform: `translate(${p.x.toFixed(2)}px, ${p.y.toFixed(2)}px)`, transition: `transform 650ms cubic-bezier(.4,0,.2,1) ${(i % 12) * 12}ms` }}
           />
         );
       })}

@@ -21,9 +21,12 @@ export function askChance(n: number): number {
  */
 export function textCounter(storage: () => Pick<Storage, "getItem" | "setItem"> | null, key: string) {
   let memory = 0;
+  let kept = true; // false when the last write did not reach the storage
   const read = () => {
     try {
-      return Math.max(memory, Math.floor(Number(storage()?.getItem(key))) || 0);
+      const s = storage();
+      // The storage is the truth, so that "Clear" also counts in an open page.
+      return s && kept ? Math.floor(Number(s.getItem(key))) || 0 : memory;
     } catch {
       return memory;
     }
@@ -32,8 +35,9 @@ export function textCounter(storage: () => Pick<Storage, "getItem" | "setItem"> 
     memory = n;
     try {
       storage()?.setItem(key, String(n));
+      kept = true;
     } catch {
-      /* storage full or blocked */
+      kept = false; // storage full or blocked
     }
   };
   return {
@@ -42,10 +46,6 @@ export function textCounter(storage: () => Pick<Storage, "getItem" | "setItem"> 
       const n = read() + 1;
       write(n);
       return n;
-    },
-    /** The question was turned on again: the first texts are over, so no run of questions starts. */
-    skipFirst(): void {
-      if (read() < ASK_FIRST) write(ASK_FIRST);
     },
   };
 }

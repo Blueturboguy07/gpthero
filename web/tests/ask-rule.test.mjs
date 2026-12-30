@@ -23,16 +23,6 @@ test("two tabs share one count", () => {
   assert.deepEqual([a.next(), b.next(), a.next(), b.next()], [1, 2, 3, 4]);
 });
 
-test("turning the question on again starts no run of questions", () => {
-  const off = textCounter(() => null, "k");
-  off.skipFirst();
-  assert.deepEqual(asked(off, 6), [8]);
-  const later = textCounter(() => null, "k");
-  asked(later, 10);
-  later.skipFirst();
-  assert.equal(later.next(), 11);
-});
-
 test("the scan store counts new AI scans only, and a resumed re-scan stays a re-scan", () => {
   const src = readFileSync(new URL("../lib/scan/store.ts", import.meta.url), "utf8");
   assert.match(src, /const fresh = kind === "ai" && !opts\.parentId && !answer;/);
