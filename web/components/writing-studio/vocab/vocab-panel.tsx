@@ -190,7 +190,8 @@ export function VocabPanel({
   /** The use that the last click on the row marked, or the first one. */
   const show = (p: VocabEntrySummary) => {
     const active = Number(activeMarkId?.slice(2));
-    const m = res!.matches[p.matches.includes(active) ? active : p.matches[0]];
+    const last = p.matches[Math.max(0, (cursor[p.phrase] ?? 0) - 1) % p.matches.length];
+    const m = res!.matches[p.matches.includes(active) ? active : last];
     onShowInText?.(m.start, m.end);
   };
 
