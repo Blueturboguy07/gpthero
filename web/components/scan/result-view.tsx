@@ -11,7 +11,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { wordCount } from "@/lib/scan/analysis";
-import { mayScroll, type FocusScroll } from "@/lib/scan/focus-scroll";
+import { NO_HIGHLIGHT, mayScroll, type FocusScroll } from "@/lib/scan/focus-scroll";
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
@@ -164,12 +164,16 @@ export function ResultView({
   // While the text is edited, the highlights follow the unchanged sentences; edited sentences lose theirs.
   const liveMarks = useMemo(() => (changed ? applySteps(shownMarks, steps) : shownMarks), [changed, steps, shownMarks]);
 
-  const scrollToMark = useCallback((id: string) => {
-    requestAnimationFrame(() => {
-      const el = docRef.current?.querySelector<HTMLElement>(`[data-mark-id="${CSS.escape(id)}"]`);
-      el?.scrollIntoView({ block: "center", behavior: "smooth" });
-    });
-  }, []);
+  const scrollToMark = useCallback(
+    (id: string, scroll: FocusScroll) => {
+      requestAnimationFrame(() => {
+        const el = docRef.current?.querySelector<HTMLElement>(`[data-mark-id="${CSS.escape(id)}"]`);
+        el?.scrollIntoView({ block: "center", behavior: "smooth" });
+        if (!el && scroll === "always") toast({ kind: "info", message: NO_HIGHLIGHT });
+      });
+    },
+    [toast],
+  );
 
   const focusRange = useCallback(
     (start: number, end: number, scroll: FocusScroll = "always") => {
@@ -179,7 +183,7 @@ export function ResultView({
       clearTimeout(flashTimer.current);
       setFlashId(hit?.id ?? null);
       setTempMark(hit?.id ? null : { start, end, color: "#D6E0FB", id: "focus" });
-      if (go) scrollToMark(hit?.id ?? "focus");
+      if (go) scrollToMark(hit?.id ?? "focus", scroll);
       flashTimer.current = setTimeout(() => (hit?.id ? setFlashId(null) : setTempMark(null)), hit?.id ? 1600 : 2500);
     },
     [scrollToMark],
