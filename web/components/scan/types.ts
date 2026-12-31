@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { DetectResult } from "@/lib/scan/types";
+import type { FocusScroll } from "@/lib/scan/focus-scroll";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 
 /**
@@ -31,8 +32,8 @@ export interface ResultTabContext {
   result: DetectResult | null;
   /** Set the document highlights while this tab is active (null = default AI highlights). */
   setMarks: (marks: Mark[] | null) => void;
-  /** Scroll the document to a range (engine offsets) and flash it. */
-  focusRange: (start: number, end: number) => void;
+  /** Flash a range (engine offsets) of the document and scroll to it, if `scroll` allows it (default "always"). */
+  focusRange: (start: number, end: number, scroll?: FocusScroll) => void;
   /** Switch the active tab. */
   setTab: (key: string) => void;
   /** id of the mark that the user clicked in the document (sentence marks use "s-<index>") */

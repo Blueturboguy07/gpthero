@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Play, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { AiTab } from "@/components/scan/ai-tab";
 import { PACKAGE_AI_SEGMENTS } from "@/components/scan/extensions";
 import { DetectorRingIcon } from "@/components/scan/icons";
 import type { Mark, ResultTabContext } from "@/components/scan/types";
 import { detect, errorMessage } from "@/lib/scan/engine";
+import { NO_HIGHLIGHT, mayScroll } from "@/lib/scan/focus-scroll";
 import { codePointToUtf16 } from "@/lib/scan/offsets";
 import type { DetectResult } from "@/lib/scan/types";
 import { MIN_CHARS, useStudio } from "../studio/context";
@@ -19,6 +21,7 @@ const MIN_WORDS = 40;
 /** The AI scan of the current document, with the shared result components of the scan page. */
 export function AiScanPanel({ active }: { active: boolean }) {
   const { api, text, setTab, onLayerClick, options } = useStudio();
+  const { toast } = useToast();
   const [scan, setScan] = useState<{ text: string; result: DetectResult | null; status: "running" | "done" | "error"; error?: string } | null>(null);
   const [marks, setMarks] = useState<Mark[] | null>(null);
   const [activeMarkId, setActiveMarkId] = useState<string | null>(null);
@@ -87,8 +90,9 @@ export function AiScanPanel({ active }: { active: boolean }) {
       currentText: text,
       result: scan.result,
       setMarks: (m) => setMarks(m),
-      focusRange: (start, end) => {
-        if (!api || changed) return;
+      focusRange: (start, end, scroll = "always") => {
+        if (changed && scroll === "always") toast({ kind: "info", message: NO_HIGHLIGHT });
+        if (!api || changed || !mayScroll(scroll)) return;
         const f = codePointToUtf16(scan.text);
         api.focusRange(f(start), f(end), { select: false });
       },
@@ -98,7 +102,7 @@ export function AiScanPanel({ active }: { active: boolean }) {
       activeMarkId,
       setActiveMarkId,
     };
-  }, [scan, text, api, changed, activeMarkId, setTab]);
+  }, [scan, text, api, changed, activeMarkId, setTab, toast]);
 
   if (!scan || (scan.status === "error" && !scan.result)) {
     return (

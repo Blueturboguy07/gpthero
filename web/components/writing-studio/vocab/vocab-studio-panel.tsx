@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mayScroll } from "@/lib/scan/focus-scroll";
 import { codePointToUtf16 } from "@/lib/scan/offsets";
 import { useStudio } from "../studio/context";
 import { BAND_STYLE, VocabPanel, type VocabMark } from "./vocab-panel";
@@ -43,6 +44,12 @@ export function VocabStudioPanel({ active }: { active: boolean }) {
     [api],
   );
 
+  const focusRange = (start: number, end: number) => {
+    if (!api) return;
+    const f = codePointToUtf16(api.getText());
+    api.focusRange(f(start), f(end), { select: false });
+  };
+
   return (
     <VocabPanel
       text={text}
@@ -51,11 +58,11 @@ export function VocabStudioPanel({ active }: { active: boolean }) {
       onMarks={onMarks}
       activeMarkId={clicked}
       onFocus={(start, end, id) => {
-        if (!api) return;
-        const f = codePointToUtf16(api.getText());
-        api.focusRange(f(start), f(end), { select: false });
-        api.setActive(LAYER, id);
+        setClicked(null);
+        if (mayScroll("beside")) focusRange(start, end);
+        api?.setActive(LAYER, id);
       }}
+      onShowInText={focusRange}
       onReplace={(m, replacement) => {
         if (!api) return false;
         const ok = api.replaceItem(LAYER, m.id, replacement);
