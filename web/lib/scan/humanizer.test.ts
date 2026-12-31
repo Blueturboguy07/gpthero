@@ -442,3 +442,18 @@ test("a very long run fits: the checked versions stay, and a full storage is no 
   assert.equal(full.size, 0);
   clearRuns();
 });
+
+test("a rewrite of 60,000 characters that does not fit is not lost: original, newest and selected version stay", async () => {
+  tab();
+  clearRuns();
+  const { saveRuns, loadRuns } = await import("./humanizer-kept");
+  startRun({ original: block(120), stepFn: engine().fn });
+  const run = await settled();
+  // 4 parts, 5 AI checks each, and the rewrites are 10% longer than the text.
+  const versions = Array.from({ length: 125 }, (_, i) => ({ ...run.versions[1], text: `${i}`.padEnd(66_000, "x"), ai_probability: i % 4 ? undefined : 0.5 }));
+  saveRuns([{ ...run, original: "x".repeat(60_000), versions, cursor: 50 }]);
+  const [back] = loadRuns();
+  assert.deepEqual(back?.versions.map((v) => Number(v.text.split("x")[0])), [0, 50, 124]);
+  assert.equal(back.cursor, 1);
+  clearRuns();
+});
