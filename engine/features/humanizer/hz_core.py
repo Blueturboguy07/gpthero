@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import contextvars
 import hashlib
-import json
 import os
 import re
 import time
@@ -713,7 +712,7 @@ def load_review(sent: dict, original: str, text: str, points: list[dict] | None)
             {**{k: str(i.get(k) or "") for k in ("point", "quote", "source")}, "kind": str(i["kind"]), "line": str(i["line"])}
             for i in c["issues"][:200]]}
     try:
-        if sent.get("key") != _review_key(original, text) or len(json.dumps(sent)) > 400_000:
+        if sent.get("key") != _review_key(original, text):
             return new_review(points)
         w = {**new_review(), "points": None if sent["points"] is None else own_points(sent["points"], original) or [],
              "passes": int(sent["passes"]), "stuck": sent["stuck"] is True, "done": sent["done"] is True}

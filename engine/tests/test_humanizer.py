@@ -268,3 +268,15 @@ def test_no_credit_in_a_sweep_is_an_error_and_not_no_better_sentences(monkeypatc
     assert e.value.code == "insufficient_credit"
     poor(1)  # the sentence that was paid is kept; the next step says it
     assert hz_core.run_step(text, text, "sweep")["swaps"] == 1
+
+
+def test_a_long_text_in_another_script_does_not_start_again(monkeypatch):
+    # Points need Latin letters or digits in the quote, so this text has none: the empty list must stay known.
+    text = "Город утвердил новый бюджет во вторник, и 3 моста получат ремонт. " * 700
+    calls = []
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: calls.append(1) or _J({"points": [{"point": "x", "quote": "Город утвердил"}]}))
+    review = {}
+    for _ in range(4):
+        a = hz_core.run_step(text, text, "review", 1, None, json.loads(json.dumps(review)))
+        review = a["review"]
+    assert len(calls) == 1 and not a.get("partial")
