@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
-import { busyWait, clearRun, getRun, pauseRun, playRun, startRun, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
+import { busyWait, clearRuns, closeRun, getRun, leaveRun, openRun, pauseRun, playRun, startRun, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
 import { EngineError } from "./types";
 import { changedRanges, changedWordCount } from "./word-diff";
 
@@ -212,7 +212,7 @@ test("publik is busy: the run says so, waits, and goes on with the same step", a
   assert.equal(s.waiting, false);
   assert.ok(waited >= 3);
   assert.deepEqual(seen.slice(0, 4), ["styles", "styles", "styles", "styles"]);
-  clearRun();
+  clearRuns();
 });
 
 test("publik stays busy: after the last try the run stops with the busy message, and Try again goes on", async () => {
@@ -227,7 +227,7 @@ test("publik stays busy: after the last try the run stops with the busy message,
   playRun();
   s = await settled();
   assert.equal(s.status, "done");
-  clearRun();
+  clearRuns();
 });
 
 test("Pause and Stop work while the run waits for publik", async () => {
@@ -251,7 +251,7 @@ test("Pause and Stop work while the run waits for publik", async () => {
   assert.equal(getRun()?.status, "stopped");
   assert.equal(getRun()?.waiting, false);
   assert.equal(seen.length, n);
-  clearRun();
+  clearRuns();
 });
 
 test("a part that grows over the limit stays as it was", async () => {
@@ -284,7 +284,7 @@ test("a text of one part: requests and versions as before", async () => {
   assert.ok(s.versions.every((v) => v.part === undefined && !v.label.startsWith("Part")));
   assert.equal(s.versions.length, 6); // no extra "best version" row
   assert.equal(s.cursor, 2); // the version of round 2 had the lowest AI chance
-  clearRun();
+  clearRuns();
 });
 
 test("diff of a long text marks the changed words, not one block", () => {
@@ -295,4 +295,150 @@ test("diff of a long text marks the changed words, not one block", () => {
   const changed = Math.ceil(n / 4);
   assert.ok(changed > 20);
   assert.equal(changedWordCount(changedRanges(before, after, true), after), changed);
+});
+
+// ------------------------------------------------------------------ nothing is paid two times (Dec 31, 2026)
+
+/** The storage of one browser tab. */
+function tab(limit = Infinity) {
+  const data = new Map<string, string>();
+  const sessionStorage = {
+    getItem: (k: string) => data.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      if (v.length > limit) throw new Error("QuotaExceededError");
+      data.set(k, v);
+    },
+    removeItem: (k: string) => void data.delete(k),
+  };
+  Object.assign(globalThis, { sessionStorage });
+  return data;
+}
+let loads = 0;
+/** The module after a reload of the page: the same storage, an empty memory. */
+const reloaded = () => import(`./humanizer-run.ts?reload=${loads++}`) as Promise<typeof import("./humanizer-run")>;
+
+/** The engine: a review is `calls` Claude calls, one for each request. `text` changes in styles and in the review. */
+function engine(calls = 3, opts: { hold?: () => Promise<void> | undefined; busy?: number[] } = {}) {
+  const paid: string[] = [];
+  let tries = 0;
+  const fn: StepFn = async (req) => {
+    const base: StepAnswer = { step: req.step, round: req.round, text: req.text };
+    if (req.step !== "review") paid.push(req.step);
+    if (req.step === "scan") return { ...base, class: "human", ai_probability: 0.1 };
+    if (req.step === "sweep") return { ...base, changed: false, ai_probability: 0.1 };
+    if (req.step === "styles") return { ...base, text: req.text.replace("alpha", "styled"), changed: true, ai_probability: 0.3 };
+    assert.ok(req.review, "the app asks for one Claude call at a time");
+    if (opts.busy?.includes(++tries)) throw new EngineError(503, "publik_busy", "publik is busy");
+    const n = Number(req.review.n ?? 0) + 1;
+    paid.push(`claude ${n}`);
+    await opts.hold?.();
+    if (n < calls) return { ...base, changed: false, partial: true, review: { n } };
+    return { ...base, text: req.text.replace("beta", "repaired"), changed: true, points: [{ point: "p", quote: "beta" }], review: { n } };
+  };
+  return { fn, paid };
+}
+const ONCE = ["styles", "sweep", "claude 1", "claude 2", "claude 3", "scan"];
+
+test("a busy answer inside a review goes on with the next Claude call", async () => {
+  tab();
+  clearRuns();
+  busyWait.ms = 2;
+  const e = engine(3, { busy: [2, 3, 5] });
+  startRun({ original: block(120), stepFn: e.fn });
+  assert.equal((await settled()).outcome, "human");
+  assert.deepEqual(e.paid, ONCE);
+});
+
+test("a review that never ends stops with an error", async () => {
+  tab();
+  clearRuns();
+  const e = engine(1000);
+  startRun({ original: block(120), stepFn: e.fn });
+  assert.equal((await settled()).status, "error");
+  assert.ok(e.paid.length <= 12);
+});
+
+test("a finished run is there after a reload, after Close, and for the same text again", async () => {
+  tab();
+  clearRuns();
+  startRun({ original: block(120), stepFn: engine().fn });
+  const end = await settled();
+  const again = await reloaded();
+  again.openRun(block(130));
+  assert.equal(again.getRun(), null, "another text does not show it");
+  again.openRun(block(120));
+  const run = again.getRun()!;
+  assert.deepEqual([run.status, run.outcome, run.cursor], ["done", "human", 2]);
+  assert.equal(JSON.stringify(run.versions), JSON.stringify(end.versions));
+  closeRun();
+  const closed = await reloaded();
+  closed.openRun(block(120));
+  assert.equal(closed.getRun()!.closed, true);
+  closed.reopenRun();
+  assert.equal(closed.getRun()!.versions.length, 3);
+  // A new rewrite of the same text replaces it.
+  closed.startRun({ original: block(120), stepFn: engine().fn });
+  assert.equal(closed.getRun()!.versions.length, 1);
+  closed.clearRuns();
+  assert.equal((globalThis as unknown as { sessionStorage: { getItem(k: string): string | null } }).sessionStorage.getItem("litmus:humanizer-runs"), null);
+});
+
+test("a reload in the middle of a review: Play goes on with the next Claude call", async () => {
+  tab();
+  clearRuns();
+  let never: Promise<void> | undefined;
+  const e = engine(3, { hold: () => (e.paid.at(-1) === "claude 3" ? never : undefined) });
+  never = new Promise(() => {});
+  startRun({ original: block(120), stepFn: e.fn });
+  while (e.paid.at(-1) !== "claude 3") await new Promise((r) => setTimeout(r, 1));
+  const page = await reloaded();
+  page.openRun(block(120));
+  const run = page.getRun()!;
+  assert.deepEqual([run.status, run.step, run.inFlight, run.versions.length, run.review], ["paused", "review", false, 2, { n: 2 }]);
+  clearRuns();
+});
+
+test("another page: the step in flight is recorded, then the run waits; two texts keep their runs", async () => {
+  tab();
+  clearRuns();
+  let open: (() => void) | undefined;
+  const e = engine(3, { hold: () => (e.paid.at(-1) === "claude 1" && !open ? new Promise<void>((r) => (open = r)) : undefined) });
+  const [a, b] = [block(120), block(130)];
+  startRun({ original: a, stepFn: e.fn });
+  while (e.paid.at(-1) !== "claude 1") await new Promise((r) => setTimeout(r, 1));
+  leaveRun(a);
+  open!();
+  const left = await settled();
+  assert.deepEqual([left.status, left.step, left.review], ["paused", "review", { n: 1 }]);
+  startRun({ original: b, stepFn: e.fn });
+  await settled();
+  openRun(a);
+  assert.equal(getRun()!.original, a);
+  playRun();
+  assert.equal((await settled()).outcome, "human");
+  assert.deepEqual(e.paid, [...ONCE.slice(0, 3), ...ONCE, ...ONCE.slice(3)]);
+  openRun(b);
+  assert.equal(getRun()!.versions.length, 3);
+});
+
+test("a very long run fits: the checked versions stay, and a full storage is no fault", async () => {
+  const data = tab();
+  clearRuns();
+  const { saveRuns } = await import("./humanizer-kept");
+  startRun({ original: block(120), stepFn: engine().fn });
+  const run = await settled();
+  const text = "x".repeat(60_000);
+  const versions = Array.from({ length: 150 }, (_, i) => ({ ...run.versions[1], text, label: `v${i}`, ai_probability: i % 8 ? undefined : 0.5 }));
+  saveRuns([{ ...run, versions, cursor: 99 }, run]);
+  assert.ok(data.get("litmus:humanizer-runs")!.length < 2_000_000);
+  const page = await reloaded();
+  page.openRun(run.original);
+  const back = page.getRun()!;
+  assert.deepEqual([back.versions[0].label, back.versions[back.cursor].label, back.versions.at(-1)!.label], ["v0", "v99", "v149"]);
+  assert.equal(back.versions.filter((v) => v.ai_probability === 0.5).length, 19);
+  const full = tab(1000);
+  startRun({ original: block(120), stepFn: engine().fn });
+  assert.equal((await settled()).outcome, "human");
+  assert.equal(full.size, 0);
+  clearRuns();
 });

@@ -12,7 +12,7 @@ import {
   MAX_ROUNDS,
   QUIET_CODES,
   bestIndex,
-  clearRun,
+  closeRun,
   pauseRun,
   playRun,
   redo,
@@ -25,6 +25,8 @@ import {
   type StepName,
   type Version,
 } from "@/lib/scan/humanizer-run";
+
+export const REPLACE_LINE = "A new rewrite replaces these versions.";
 
 type StageState = "done" | "active" | "waiting" | "error" | "pending" | "skipped";
 
@@ -144,7 +146,7 @@ function quick(text: string, p?: number) {
  * the controls (Pause / Play, Stop, Undo, Redo, Revert) and the version list. At the end: the result and
  * "Scan this version".
  */
-export function HumanizePanel({ run }: { run: HumanizerRun }) {
+export function HumanizePanel({ run, onNew }: { run: HumanizerRun; onNew: () => void }) {
   const router = useRouter();
   const ended = run.status === "done" || run.status === "stopped";
   const selected = run.versions[run.cursor];
@@ -160,7 +162,6 @@ export function HumanizePanel({ run }: { run: HumanizerRun }) {
   const scanSelected = () => {
     const text = selected.text;
     const title = text.trim().split(/\s+/).slice(0, 6).join(" ");
-    clearRun();
     void startScan({ text, kind: "humanizer", title, parentId: run.scanId });
     router.push("/scan");
   };
@@ -205,10 +206,15 @@ export function HumanizePanel({ run }: { run: HumanizerRun }) {
               <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={scanSelected} disabled={run.cursor === 0} arrow>
                 Scan this version
               </Button>
-              <Button variant="ghost" size="md" onClick={clearRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
+              <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
                 Close
               </Button>
-              {run.cursor === 0 ? <p className="w-full text-[12px] leading-4 text-muted">The original is selected. Select a rewrite to scan it.</p> : null}
+              <Button data-testid="humanize-new" variant="white" size="md" onClick={onNew}>
+                Start a new rewrite
+              </Button>
+              {run.cursor === 0 || run.versions.length > 1 ? (
+                <p className="w-full text-[12px] leading-4 text-muted">{run.cursor === 0 ? "The original is selected. Select a rewrite to scan it." : REPLACE_LINE}</p>
+              ) : null}
             </div>
           </>
         ) : null}
@@ -339,7 +345,7 @@ function NowLine({ run }: { run: HumanizerRun }) {
   } else if (run.waiting) {
     line = "publik is busy right now. The humanizer goes on by itself.";
   } else if (run.pausing) {
-    line = `Pausing when ${STEP_NAME[run.step]} ends.`;
+    line = run.step === "review" ? "Pausing when this part of the Claude review ends." : `Pausing when ${STEP_NAME[run.step]} ends.`;
   } else {
     line = NOW_LINE[run.step](run);
   }

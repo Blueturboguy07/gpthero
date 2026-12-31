@@ -95,6 +95,9 @@ class StepRequest(BaseModel):
     round: int = 1
     # review: the checklist of the original from an earlier review of this run (the same points every round)
     points: list[dict] | None = None
+    # review, one Claude call per request: {} at first, then the `review` of the last answer. An answer with
+    # `partial: true` is not finished. Without this field the whole review runs in one request.
+    review: dict | None = None
 
 
 @router.post("/step")
@@ -110,6 +113,5 @@ async def step(req: StepRequest):
             raise DetectError("text_too_long", f"The humanizer takes at most {MAX_WORDS} words in one request.", 413, {"max_words": MAX_WORDS})
     if not 1 <= req.round <= hz_core.MAX_ROUNDS:
         raise DetectError("invalid_request", f"round must be 1 to {hz_core.MAX_ROUNDS}.", 400)
-    pts = [{"point": str(p.get("point", ""))[:400], "quote": str(p.get("quote", ""))[:400]} for p in (req.points or [])[:40] if isinstance(p, dict)]
-    pts = [p for p in pts if p["point"] and hz_core._found(p["quote"], req.original)] or None  # only points of this original
-    return await run_in_threadpool(hz_core.run_step, req.original, req.text, req.step, req.round, pts)
+    pts = hz_core.own_points(req.points, req.original)
+    return await run_in_threadpool(hz_core.run_step, req.original, req.text, req.step, req.round, pts, req.review)

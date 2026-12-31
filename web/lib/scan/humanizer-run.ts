@@ -12,11 +12,13 @@
 // Every version is the full document: the finished parts, the current part and the parts not started.
 //
 // The run lives in module memory (like lib/scan/store.ts), so the result panel (controls) and the document pane
-// (the text of the selected version) read the same state. One run at a time.
+// (the text of the selected version) read the same state. One run at a time. The last runs of this tab are kept
+// (humanizer-kept.ts): a reload, Close, a new scan or another page does not lose a rewrite that the person paid for.
 
 import { useSyncExternalStore } from "react";
 import { isHostedClient } from "@/lib/publik/client";
 import { engineFetch, errorMessage } from "./engine";
+import { atRest, loadRuns, MAX_RUNS, saveRuns } from "./humanizer-kept";
 import { HUMANIZER_MAX_WORDS, humanizerWords, joinParts, splitForHumanizer, type TextPart } from "./humanizer-parts";
 import { EngineError, type DocClass } from "./types";
 
@@ -26,12 +28,17 @@ export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 export const MAX_ROUNDS = 5;
 const MAX_SWEEPS = 6;
 const SWEEP_TARGET = 0.2;
+/** A review has at most 6 Claude calls (hz_core.py: points, check, 2 x repair and check). More: something is wrong. */
+const MAX_REVIEW_CALLS = 10;
 
 /** One point of the original (the meaning checklist). The engine makes it at the first review; later reviews send it back. */
 export interface MeaningPoint {
   point: string;
   quote: string;
 }
+
+/** The notes of a Claude review. The engine writes and reads them; the browser only sends them back. */
+export type ReviewNotes = Record<string, unknown>;
 
 export interface StepRequest {
   original: string;
@@ -40,6 +47,8 @@ export interface StepRequest {
   round: number;
   /** review: the checklist from the first review of this run, so every round checks the same points */
   points?: MeaningPoint[];
+  /** review: the notes of the last answer ({} at first). The engine then does one Claude call for each request. */
+  review?: ReviewNotes;
 }
 
 export interface StepAnswer {
@@ -61,6 +70,9 @@ export interface StepAnswer {
   points_total?: number;
   points_kept?: number;
   points?: MeaningPoint[];
+  /** review: one Claude call is ready and the review is not finished. Send `review` back for the next call. */
+  partial?: boolean;
+  review?: ReviewNotes;
   /** scan */
   class?: DocClass;
   confidence?: string;
@@ -150,6 +162,10 @@ export interface HumanizerRun {
   outcome: "human" | "max_rounds" | "stopped" | null;
   /** the meaning checklist of the current part (from its first review) */
   points?: MeaningPoint[];
+  /** the notes of the last review of the current part, finished or not: no Claude call is paid two times */
+  review?: ReviewNotes;
+  /** Close was pressed: the scan shows again, and the versions are kept */
+  closed?: boolean;
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
@@ -187,7 +203,10 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** the run on the screen */
 let state: HumanizerRun | null = null;
+/** the runs of this tab, newest first, one for each text. `state` is one of them. */
+let kept: HumanizerRun[] | null = null;
 let seq = 0;
 let stepFn: StepFn = engineStep;
 let controller: AbortController | null = null;
@@ -197,10 +216,25 @@ function emit() {
   for (const l of listeners) l();
 }
 
+function load(): HumanizerRun[] {
+  kept ??= loadRuns().map((r) => ({ ...r, id: ++seq }));
+  return kept;
+}
+
 function set(patch: Partial<HumanizerRun>) {
   if (!state) return;
-  state = { ...state, ...patch };
+  const next = { ...state, ...patch };
+  state = next;
+  kept = load().map((r) => (r.id === next.id ? next : r));
+  saveRuns(kept);
   emit();
+}
+
+/** Drop the request in flight. The run stays at its last finished step. */
+function halt() {
+  controller?.abort();
+  controller = null;
+  if (state?.status === "running") set(atRest(state));
 }
 
 export function subscribe(fn: () => void): () => void {
@@ -226,7 +260,8 @@ export function stepLabel(round: number, step: StepName, sweep?: number, part?: 
 
 /**
  * Start a run on `original` (the scanned text). `originalScan` is the result of that scan (the "Original" version
- * shows its AI chance). `fn` replaces the engine step (tests, the dev mock). Any older run ends.
+ * shows its AI chance). `fn` replaces the engine step (tests, the dev mock). A run of another text stops at its last
+ * finished step; an older run of the same text is replaced.
  */
 export function startRun(opts: {
   original: string;
@@ -234,8 +269,7 @@ export function startRun(opts: {
   originalScan?: { ai_probability: number; class: DocClass };
   stepFn?: StepFn;
 }) {
-  controller?.abort();
-  controller = null;
+  halt();
   stepFn = opts.stepFn ?? engineStep;
   const parts = splitForHumanizer(opts.original) ?? [{ lead: "", body: opts.original, trail: "" }];
   state = {
@@ -261,24 +295,39 @@ export function startRun(opts: {
     error: null,
     outcome: null,
   };
+  kept = [state, ...load().filter((r) => r.original !== opts.original)].slice(0, MAX_RUNS);
+  saveRuns(kept);
   emit();
   void loop(state.id);
 }
 
+/** Show the kept run of `original`, if there is one (a reload, a new scan of the same text, or back from another page). */
+export function openRun(original: string) {
+  if (state?.original === original) return;
+  const run = load().find((r) => r.original === original);
+  if (!run) return;
+  halt();
+  state = run;
+  emit();
+}
+
 async function loop(runId: number) {
-  for (;;) {
+  for (let calls = 0; ; ) {
     const s = state;
     if (!s || s.id !== runId || s.status !== "running" || s.inFlight) return;
     if (s.pausing) {
-      set({ status: "paused", pausing: false });
+      set({ status: "paused", pausing: false, stepStartedAt: null });
       return;
     }
     const ac = new AbortController();
     controller = ac;
     // Undo and Redo only move the view: the schedule goes on from the newest text.
     const req: StepRequest = { original: s.parts[s.part].body, text: s.bodies[s.part], step: s.step, round: s.round };
-    if (s.step === "review" && s.points?.length) req.points = s.points;
-    set({ inFlight: true, stepStartedAt: Date.now(), error: null });
+    if (s.step === "review") {
+      if (s.points?.length) req.points = s.points;
+      req.review = s.review ?? {};
+    }
+    set({ inFlight: true, stepStartedAt: s.stepStartedAt ?? Date.now(), error: null });
     let ans: StepAnswer;
     for (let busy = 0; ; ) {
       try {
@@ -308,7 +357,15 @@ async function loop(runId: number) {
     if (state?.waiting) set({ waiting: false });
     if (state?.id !== runId || ac.signal.aborted) return;
     controller = null;
-    apply(ans);
+    if (!ans.partial || !ans.review) {
+      calls = 0;
+      apply(ans);
+    } else if (++calls < MAX_REVIEW_CALLS) {
+      set({ inFlight: false, review: ans.review });
+    } else {
+      set({ inFlight: false, pausing: false, stepStartedAt: null, status: "error", error: { code: "error", message: "The review did not end." } });
+      return;
+    }
   }
 }
 
@@ -358,6 +415,7 @@ function apply(ans: StepAnswer) {
   if (s.step === "review") {
     patch.lost = ans.lost?.length ? ans.lost : undefined;
     if (!s.points?.length && ans.points?.length) patch.points = ans.points;
+    patch.review = ans.review;
   }
 
   switch (s.step) {
@@ -401,7 +459,7 @@ function apply(ans: StepAnswer) {
       patch.results = results;
       if (s.part < s.parts.length - 1) {
         // The meaning checklist belongs to one part.
-        Object.assign(patch, { part: s.part + 1, round: 1, step: "styles", sweep: 1, points: undefined, best: null, lost: undefined } satisfies Partial<HumanizerRun>);
+        Object.assign(patch, { part: s.part + 1, round: 1, step: "styles", sweep: 1, points: undefined, review: undefined, best: null, lost: undefined } satisfies Partial<HumanizerRun>);
         break;
       }
       const passed = results.every((r) => r.class === "human");
@@ -481,19 +539,28 @@ export function revertRun() {
   selectVersion(0);
 }
 
-/** End and forget the run (the document pane goes back to the scan). */
-export function clearRun() {
-  controller?.abort();
-  controller = null;
-  if (state) {
-    state = null;
-    emit();
-  }
+/** Close: the document pane goes back to the scan. The versions are kept. */
+export function closeRun() {
+  set({ closed: true });
 }
 
-/** Forget the run of `original` (the result view of that text went away). */
-export function clearRunFor(original: string) {
-  if (state && state.original === original) clearRun();
+export function reopenRun() {
+  set({ closed: false });
+}
+
+/** The result view of `original` went away: the request in flight finishes and is recorded, then the run waits. */
+export function leaveRun(original: string) {
+  if (state?.original === original) pauseRun();
+}
+
+/** End and forget every run of this tab (sign-out). */
+export function clearRuns() {
+  controller?.abort();
+  controller = null;
+  state = null;
+  kept = [];
+  saveRuns(kept);
+  emit();
 }
 
 // ---------------------------------------------------------------------------------------------------------------
