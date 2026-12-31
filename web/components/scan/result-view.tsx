@@ -11,6 +11,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { wordCount } from "@/lib/scan/analysis";
+import { mayScroll, type FocusScroll } from "@/lib/scan/focus-scroll";
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
@@ -170,15 +171,16 @@ export function ResultView({
   }, []);
 
   const focusRange = useCallback(
-    (start: number, end: number) => {
+    (start: number, end: number, scroll: FocusScroll = "always") => {
+      const go = mayScroll(scroll);
       const hit = marksRef.current.find((m) => m.id !== "focus" && m.start <= start && start < m.end);
       if (hit?.id) {
         setFlashId(hit.id);
-        scrollToMark(hit.id);
+        if (go) scrollToMark(hit.id);
         setTimeout(() => setFlashId((f) => (f === hit.id ? null : f)), 1600);
       } else {
         setTempMark({ start, end, color: "#D6E0FB", id: "focus" });
-        scrollToMark("focus");
+        if (go) scrollToMark("focus");
         setTimeout(() => setTempMark(null), 2500);
       }
     },

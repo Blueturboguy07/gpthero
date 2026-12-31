@@ -243,7 +243,7 @@ A tab gets a `ResultTabContext`:
 | `text`, `currentText` | scanned text, and the text after edits |
 | `result` | the `DetectResult` or null |
 | `setMarks(marks \| null)` | set the document highlights for this tab (null = default AI highlights) |
-| `focusRange(start, end)` | scroll the document to a range and flash it |
+| `focusRange(start, end, scroll?)` | flash a range of the document and scroll to it. `scroll`: "always" (default), "beside" (a row that opens details: no scroll below 1024px, add `<ShowInText>` to the details), "never" (hover, focus) |
 | `setTab(key)` | switch tabs |
 | `activeMarkId`, `setActiveMarkId` | the mark that the user clicked (sentence marks use `s-<index>`) |
 | `sourceCheck` | hallucination result, if any |

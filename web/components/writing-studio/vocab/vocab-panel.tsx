@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Copy, Info, Loader2, RefreshCw, Sparkles } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { ShowInText } from "@/components/scan/show-in-text";
 import { Tooltip } from "@/components/ui/tooltip";
 import { findVocab, studioAvailable, studioError, vocabAlternatives } from "@/lib/writing-studio/api";
 import { REGISTERS, type AlternativesResponse, type Register, type VocabBand, type VocabEntrySummary, type VocabMatch, type VocabResponse } from "@/lib/writing-studio/types";
@@ -57,6 +58,7 @@ export function VocabPanel({
   auto = false,
   onMarks,
   onFocus,
+  onShowInText,
   onReplace,
   replaceLabel = "Replace",
   activeMarkId,
@@ -72,6 +74,8 @@ export function VocabPanel({
   auto?: boolean;
   onMarks?: (marks: VocabMark[] | null) => void;
   onFocus?: (start: number, end: number, id: string) => void;
+  /** opened phrases get a "Show in text" button below 1024px (a host whose onFocus does not scroll there) */
+  onShowInText?: (start: number, end: number) => void;
   /** replace one match with an alternative; without it, alternatives are copied */
   onReplace?: (match: VocabMatch & { id: string }, replacement: string) => boolean | void;
   replaceLabel?: string;
@@ -183,6 +187,13 @@ export function VocabPanel({
     onFocus?.(m.start, m.end, `v-${idx}`);
   };
 
+  /** The use that the last click on the row marked, or the first one. */
+  const show = (p: VocabEntrySummary) => {
+    const active = Number(activeMarkId?.slice(2));
+    const m = res!.matches[p.matches.includes(active) ? active : p.matches[0]];
+    onShowInText?.(m.start, m.end);
+  };
+
   if (chars < VOCAB_MIN_CHARS) {
     return (
       <div className={cn("flex flex-col gap-2", padded && "p-6", className)}>
@@ -273,6 +284,7 @@ export function VocabPanel({
                     open={open === p.phrase}
                     onOpen={() => jump(p)}
                     onClose={() => setOpen(null)}
+                    onShowInText={onShowInText && (() => show(p))}
                     onReplace={onReplace}
                     replaceLabel={replaceLabel}
                   />
@@ -300,6 +312,7 @@ export function VocabPanel({
                           open={open === p.phrase}
                           onOpen={() => jump(p)}
                           onClose={() => setOpen(null)}
+                          onShowInText={onShowInText && (() => show(p))}
                           onReplace={onReplace}
                           replaceLabel={replaceLabel}
                         />
@@ -336,6 +349,7 @@ function PhraseRow({
   open,
   onOpen,
   onClose,
+  onShowInText,
   onReplace,
   replaceLabel,
 }: {
@@ -345,6 +359,7 @@ function PhraseRow({
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
+  onShowInText?: () => void;
   onReplace?: (match: VocabMatch & { id: string }, replacement: string) => boolean | void;
   replaceLabel: string;
 }) {
@@ -373,7 +388,9 @@ function PhraseRow({
           </button>
         ) : null}
       </div>
-      {open ? <Alternatives p={p} res={res} cps={cps} onReplace={onReplace} replaceLabel={replaceLabel} /> : null}
+      {open ? (
+        <Alternatives p={p} res={res} cps={cps} onReplace={onReplace} replaceLabel={replaceLabel} onShowInText={onShowInText} />
+      ) : null}
     </li>
   );
 }
@@ -386,12 +403,14 @@ function Alternatives({
   cps,
   onReplace,
   replaceLabel,
+  onShowInText,
 }: {
   p: VocabEntrySummary;
   res: VocabResponse;
   cps: string[];
   onReplace?: (match: VocabMatch & { id: string }, replacement: string) => boolean | void;
   replaceLabel: string;
+  onShowInText?: () => void;
 }) {
   const idx = p.matches[0];
   const m = res.matches[idx];
@@ -484,6 +503,7 @@ function Alternatives({
           </ul>
         )}
       </div>
+      {onShowInText ? <ShowInText onClick={onShowInText} /> : null}
     </div>
   );
 }

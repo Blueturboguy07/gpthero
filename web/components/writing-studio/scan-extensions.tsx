@@ -39,8 +39,9 @@ function ResultVocab({ ctx }: { ctx: ResultTabContext }) {
       activeMarkId={ctx.activeMarkId}
       onFocus={(start, end, id) => {
         setActiveMarkId(id);
-        focusRange(start, end);
+        focusRange(start, end, "beside");
       }}
+      onShowInText={focusRange}
     />
   );
 }

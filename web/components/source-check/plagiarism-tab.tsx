@@ -5,6 +5,7 @@ import { AlertCircle, ChevronDown, ExternalLink, HelpCircle, Info, Search } from
 import { cn } from "@/lib/cn";
 import { RingGauge } from "@/components/ui/ring-gauge";
 import { Spinner } from "@/components/ui/spinner";
+import { ShowInText } from "@/components/scan/show-in-text";
 import type { Mark, ResultTabContext } from "@/components/scan/types";
 import { plagiarismReport } from "@/lib/source-check/report";
 import { plagiarismKey, startPlagiarism, useJob } from "@/lib/source-check/store";
@@ -279,7 +280,7 @@ function MissingList({ ctx, items }: { ctx: ResultTabContext; items: MissingCita
               aria-expanded={open === i}
               onClick={() => {
                 setOpen(open === i ? null : i);
-                ctx.focusRange(m.start, m.end);
+                if (open !== i) ctx.focusRange(m.start, m.end, "beside");
               }}
               className="flex w-full items-start gap-3 py-4 text-left focus-ring"
             >
@@ -293,6 +294,7 @@ function MissingList({ ctx, items }: { ctx: ResultTabContext; items: MissingCita
                 <div>
                   <p className="text-[14px] leading-5 text-ink">{MISSING_TITLE[m.kind] || "Citation problem"}</p>
                   <p className="mt-0.5 text-[12px] leading-4 text-muted">{m.reason}</p>
+                  <ShowInText onClick={() => ctx.focusRange(m.start, m.end)} />
                 </div>
               </div>
             ) : null}

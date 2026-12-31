@@ -8,6 +8,7 @@ import { PACKAGE_AI_SEGMENTS } from "@/components/scan/extensions";
 import { DetectorRingIcon } from "@/components/scan/icons";
 import type { Mark, ResultTabContext } from "@/components/scan/types";
 import { detect, errorMessage } from "@/lib/scan/engine";
+import { mayScroll } from "@/lib/scan/focus-scroll";
 import { codePointToUtf16 } from "@/lib/scan/offsets";
 import type { DetectResult } from "@/lib/scan/types";
 import { MIN_CHARS, useStudio } from "../studio/context";
@@ -87,8 +88,8 @@ export function AiScanPanel({ active }: { active: boolean }) {
       currentText: text,
       result: scan.result,
       setMarks: (m) => setMarks(m),
-      focusRange: (start, end) => {
-        if (!api || changed) return;
+      focusRange: (start, end, scroll = "always") => {
+        if (!api || changed || !mayScroll(scroll)) return;
         const f = codePointToUtf16(scan.text);
         api.focusRange(f(start), f(end), { select: false });
       },

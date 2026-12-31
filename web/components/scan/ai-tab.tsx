@@ -32,6 +32,7 @@ import { ExportMenu } from "./export";
 import { ImpactBar, IntensityDots } from "./impact";
 import { ProbabilityChips, VerdictBlock } from "./verdict";
 import { HumanizeButton } from "./humanize-button";
+import { ShowInText } from "./show-in-text";
 import type { AiSegment, Mark, ResultTabContext } from "./types";
 import { mergeByKey } from "./extensions";
 import { RadioChips, type RadioChipsHandle } from "./radio-chips";
@@ -425,7 +426,8 @@ function SentencesView({ ctx, side, setSide }: { ctx: ResultTabContext; side: "a
       <h3 className="text-[16px] font-semibold leading-6 text-ink">Sentences impacting the result</h3>
       <ImpactBar result={result} />
 
-      {activeSentence ? (
+      {/* An open row shows the same facts. The card above the list would push its details off the screen. */}
+      {activeSentence && activeIdx !== open ? (
         <div className="rounded-lg border border-line bg-white p-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-eyebrow uppercase text-muted">Selected sentence</span>
@@ -475,11 +477,12 @@ function SentencesView({ ctx, side, setSide }: { ctx: ResultTabContext; side: "a
                   <button
                     type="button"
                     aria-expanded={isOpen}
-                    onMouseEnter={() => ctx.focusRange(s.start, s.end)}
-                    onFocus={() => ctx.focusRange(s.start, s.end)}
+                    onMouseEnter={() => ctx.focusRange(s.start, s.end, "never")}
+                    onFocus={() => ctx.focusRange(s.start, s.end, "never")}
                     onClick={() => {
                       setOpen(isOpen ? null : i);
-                      ctx.setActiveMarkId(`s-${i}`);
+                      ctx.setActiveMarkId(isOpen ? null : `s-${i}`);
+                      if (!isOpen) ctx.focusRange(s.start, s.end, "beside");
                     }}
                     className="flex min-h-12 w-full items-center gap-3 rounded-lg bg-sand px-3 py-2 text-left transition-colors hover:bg-sand-dark focus-ring"
                   >
@@ -490,6 +493,7 @@ function SentencesView({ ctx, side, setSide }: { ctx: ResultTabContext; side: "a
                   {isOpen ? (
                     <div className="px-3 pb-1 pt-2 text-[12px] leading-5 text-muted">
                       <span className="font-semibold text-ink">{pct(s.ai_probability)}% AI</span> in context · {sentenceReason(s, result.document.class)}
+                      <ShowInText onClick={() => ctx.focusRange(s.start, s.end)} />
                     </div>
                   ) : null}
                 </li>
@@ -563,7 +567,7 @@ function ParagraphBreakdown({ ctx, paragraphs }: { ctx: ResultTabContext; paragr
               aria-expanded={isOpen}
               onClick={() => {
                 setOpen(isOpen ? null : i);
-                ctx.focusRange(p.start, p.end);
+                if (!isOpen) ctx.focusRange(p.start, p.end, "beside");
               }}
               className={cn("flex w-full items-center gap-3 px-6 py-3 text-left hover:bg-gray-50 focus-ring", isOpen && "bg-gray-50")}
             >
@@ -599,6 +603,7 @@ function ParagraphBreakdown({ ctx, paragraphs }: { ctx: ResultTabContext; paragr
                 <p className="mt-2 text-[12px] leading-5 text-muted">
                   {sents.filter((s) => s.label === "ai").length} of {sents.length} sentences lean AI. Score for the paragraph: {aiP}% AI.
                 </p>
+                <ShowInText onClick={() => ctx.focusRange(p.start, p.end)} />
               </div>
             ) : null}
           </div>
