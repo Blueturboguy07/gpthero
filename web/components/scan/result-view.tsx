@@ -143,7 +143,11 @@ export function ResultView({
   // A humanizer run of this text: the document shows the selected version, read-only, without the old AI highlights.
   const run = useHumanizerRun();
   const kept = run && run.original === text ? run : null;
-  const hz = kept?.closed ? null : kept;
+  // Its panel is in the AI tab. Before a person sees that tab (the plagiarism page, a scan without an AI result), the
+  // document stays the scanned text: a kept version there would not fit the findings, and nothing could close it.
+  const [panelSeen, setPanelSeen] = useState(tab === "ai");
+  if (tab === "ai" && !panelSeen) setPanelSeen(true);
+  const hz = kept && !kept.closed && panelSeen && result ? kept : null;
   const hzText = hz ? hz.versions[hz.cursor].text : null;
   const hzPrev = hz && hz.cursor > 0 ? hz.versions[hz.cursor - 1].text : null;
   const hzLong = !!hz && hz.parts.length > 1;

@@ -20,7 +20,8 @@ registerHooks({
   },
   load(url, context, next) {
     if (url.startsWith("data:") || url.includes("node_modules") || !/\.(tsx?|json)$/.test(url)) return next(url, context);
-    const source = readFileSync(new URL(url), "utf8");
+    // These tests render on the server: the humanizer run must show there too.
+    const source = readFileSync(new URL(url), "utf8").replace("subscribe, getRun, () => null", "subscribe, getRun, getRun");
     if (url.endsWith(".json")) return { format: "json", source, shortCircuit: true };
     const compilerOptions = { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
     return { format: "module", source: ts.transpileModule(source, { compilerOptions }).outputText, shortCircuit: true };
@@ -70,4 +71,18 @@ test("the end of an earlier flash does not cut the next one short", async () => 
     Object.assign(globalThis, real);
   }
   assert.equal(running.size, 1);
+});
+
+test("a kept rewrite never replaces the text on the plagiarism page or in a scan without an AI result", async () => {
+  const { ResultView } = await import("../components/scan/result-view.tsx");
+  const { clearRuns, getRun, startRun } = await import("../lib/scan/humanizer-run.ts");
+  const text = "A made-up sentence.";
+  startRun({ original: text, stepFn: async (req) => ({ step: req.step, round: 1, text: "A rewritten sentence.", changed: req.step === "styles", class: "human", ai_probability: 0.1 }) });
+  while (getRun().status === "running") await new Promise((done) => setTimeout(done, 1));
+  const document = { ai_probability: 0.9, class: "ai", class_probabilities: { human: 0, mixed: 0.1, ai: 0.9 }, confidence: "high", result_message: "AI", ai_share: 1 };
+  const result = { document, sentences: [], paragraphs: [] };
+  const tabs = ["ai", "plagiarism"].map((key) => ({ key, label: key, render: () => null }));
+  const shown = (props) => /rewritten/.test(renderToString(createElement(ToastProvider, null, createElement(ResultView, { text, tabs, ...props }))));
+  assert.deepEqual([shown({ result }), shown({ result, initialTab: "plagiarism" }), shown({ result: null })], [true, false, false]);
+  clearRuns();
 });
