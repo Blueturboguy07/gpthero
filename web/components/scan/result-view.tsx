@@ -289,7 +289,8 @@ export function ResultView({
           className="[&>button]:gap-1 [&>button]:border-b-0 [&>button]:px-1"
         />
       </div>
-      <div className="min-h-0 flex-1 lg:overflow-y-auto">
+      {/* Below 1024px the bar at the bottom stays on the screen: a button that gets the focus must stop above it. */}
+      <div className="min-h-0 flex-1 max-lg:[&_:is(a,button)]:scroll-mb-20 lg:overflow-y-auto">
         {status === "running" && !result && activeTab.key === "ai" ? (
           <PanelSkeleton />
         ) : status === "error" && activeTab.key === "ai" ? (
