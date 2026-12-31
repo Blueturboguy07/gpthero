@@ -129,6 +129,7 @@ export function ResultView({
   const scanWords = useMemo(() => wordCount(text), [text]);
   const editorRef = useRef<EditableTextHandle>(null);
   const marksRef = useRef<Mark[]>([]);
+  const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   // A new scan resets the editor text and the view (adjust state during render, no effect).
   const [seen, setSeen] = useState({ text, result });
@@ -174,15 +175,12 @@ export function ResultView({
     (start: number, end: number, scroll: FocusScroll = "always") => {
       const go = mayScroll(scroll);
       const hit = marksRef.current.find((m) => m.id !== "focus" && m.start <= start && start < m.end);
-      if (hit?.id) {
-        setFlashId(hit.id);
-        if (go) scrollToMark(hit.id);
-        setTimeout(() => setFlashId((f) => (f === hit.id ? null : f)), 1600);
-      } else {
-        setTempMark({ start, end, color: "#D6E0FB", id: "focus" });
-        if (go) scrollToMark("focus");
-        setTimeout(() => setTempMark(null), 2500);
-      }
+      // One flash at a time: the end of an earlier flash must not cut this one short.
+      clearTimeout(flashTimer.current);
+      setFlashId(hit?.id ?? null);
+      setTempMark(hit?.id ? null : { start, end, color: "#D6E0FB", id: "focus" });
+      if (go) scrollToMark(hit?.id ?? "focus");
+      flashTimer.current = setTimeout(() => (hit?.id ? setFlashId(null) : setTempMark(null)), hit?.id ? 1600 : 2500);
     },
     [scrollToMark],
   );

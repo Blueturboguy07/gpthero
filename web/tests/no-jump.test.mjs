@@ -53,3 +53,21 @@ test("pointer and focus never scroll to the text, a click on a row only while th
   delete globalThis.window;
   assert.deepEqual(scrolls, [[false, false, false, false], [false, false, true, true]]);
 });
+
+test("the end of an earlier flash does not cut the next one short", async () => {
+  const { ResultView } = await import("../components/scan/result-view.tsx");
+  let ctx;
+  const tabs = [{ key: "ai", label: "AI", render: (c) => ((ctx = c), null) }];
+  renderToString(createElement(ToastProvider, null, createElement(ResultView, { text: "A made-up sentence.", result: null, tabs })));
+  const real = { setTimeout, clearTimeout };
+  const running = new Set();
+  globalThis.setTimeout = (run) => (running.add(run), run);
+  globalThis.clearTimeout = (run) => running.delete(run);
+  try {
+    ctx.focusRange(0, 8, "never");
+    ctx.focusRange(9, 19, "never");
+  } finally {
+    Object.assign(globalThis, real);
+  }
+  assert.equal(running.size, 1);
+});
