@@ -1,4 +1,4 @@
-"""Run the live-UI step schedule (docs/humanizer-steps.md) on test texts and keep every version.
+"""Run the live-UI step schedule (web/lib/scan/humanizer-run.ts) on test texts and keep every version.
 Usage: eval_steps.py <pairs.json> <out.jsonl> <i,j,...>"""
 import json, sys, time, traceback, warnings
 from pathlib import Path
