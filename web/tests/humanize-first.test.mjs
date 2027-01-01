@@ -93,6 +93,21 @@ test("the check fails: nothing starts, and the press is not forgotten", async ()
   assert.equal(store.getScan().humanize, true);
 });
 
+test("a reload during the check is no failed check: the scan goes on, and the rewrite still waits", async () => {
+  const answer = globalThis.fetch;
+  globalThis.fetch = async () => {
+    throw new TypeError("Failed to fetch"); // what Chrome gives for each open request of a page that goes away
+  };
+  const ended = store.startScan({ text: "one", kind: "humanizer", humanize: true });
+  await new Promise((r) => setTimeout(r, 50));
+  globalThis.fetch = answer;
+  const page = await reloaded();
+  page.resumeIfNeeded();
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(page.takeHumanize()?.text, "one");
+  assert.equal((await ended).status, "error", "no reload: the person sees the error");
+});
+
 test("Humanize on a text with a rewrite: the versions show and nothing runs again; a run that waits goes on", async () => {
   const steps = [];
   const stepFn = async (req) => {

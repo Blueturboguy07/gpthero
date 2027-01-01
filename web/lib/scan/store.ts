@@ -161,6 +161,10 @@ export async function startScan(opts: {
   } catch (e) {
     if ((e as Error).name === "AbortError") return current!;
     const code = e instanceof EngineError ? e.code : "error";
+    // A page that reloads ends its requests as a network error. It is gone before this wait ends, so the stored scan
+    // stays "running" and goes on after the reload (resumeIfNeeded).
+    if (code === "network_error") await new Promise((r) => setTimeout(r, 300));
+    if (current?.id !== id) return current!;
     set({ ...base, status: "error", error: { code, message: errorMessage(e) }, finishedAt: Date.now() });
   }
   return current!;
