@@ -1,0 +1,107 @@
+// Report f2b7bd91: "Humanizer" on the start page gave only the AI check, and a text that reads as human had no way to humanize.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { beforeEach, test } from "node:test";
+import ts from "typescript";
+
+const base = import.meta.url;
+registerHooks({
+  resolve(specifier, context, next) {
+    if (/^next\/[\w-]+$/.test(specifier)) return next(`${specifier}.js`, context);
+    if (!/^(@\/|\.)/.test(specifier) || context.parentURL.includes("node_modules")) return next(specifier, context);
+    const [path, query = ""] = specifier.split("?");
+    const url = path.startsWith("@/") ? new URL(`../${path.slice(2)}`, base) : new URL(path, context.parentURL);
+    const end = ["", ".tsx", ".ts", "/index.ts"].find((e) => /\.\w+$/.test(url.href + e) && existsSync(new URL(url.href + e)));
+    return { url: url.href + end + (query && `?${query}`), shortCircuit: true };
+  },
+  load(url, context, next) {
+    if (url.startsWith("data:") || url.includes("node_modules") || !/\.(tsx?|json)(\?|$)/.test(url)) return next(url, context);
+    const source = readFileSync(new URL(url), "utf8");
+    if (/\.json(\?|$)/.test(url)) return { format: "module", source: `const json = ${source}; export default json; export const { version } = json;`, shortCircuit: true };
+    const compilerOptions = { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
+    return { format: "module", source: ts.transpileModule(source, { compilerOptions }).outputText, shortCircuit: true };
+  },
+});
+
+/** One browser tab: its storage, and an engine that finds AI writing (or does not answer). */
+const map = new Map();
+const storage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
+Object.assign(globalThis, { window: { localStorage: storage, sessionStorage: storage, addEventListener() {}, removeEventListener() {} }, localStorage: storage, sessionStorage: storage });
+const document = { ai_probability: 0.9, class: "ai", class_probabilities: { human: 0, mixed: 0.1, ai: 0.9 }, confidence: "high", result_message: "AI", ai_share: 1 };
+let up = true;
+globalThis.fetch = async () => (up ? Response.json({ document, sentences: [], paragraphs: [] }) : Response.json({ error: { code: "engine_unreachable", message: "no answer" } }, { status: 502 }));
+beforeEach(() => {
+  map.clear();
+  up = true;
+});
+
+const { createElement } = await import("react");
+const { renderToString } = await import("react-dom/server");
+const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime.js");
+const { ToastProvider } = await import("../components/ui/toast.tsx");
+const { AiTab } = await import("../components/scan/ai-tab.tsx");
+const { ScannerCard } = await import("../components/scan/scanner-card.tsx");
+const store = await import("../lib/scan/store.ts");
+const run = await import("../lib/scan/humanizer-run.ts");
+let loads = 0;
+/** The scan store after a reload of the page. */
+const reloaded = () => import(`../lib/scan/store.ts?reload=${loads++}`);
+const html = (el) => renderToString(createElement(AppRouterContext.Provider, { value: {} }, createElement(ToastProvider, null, el)));
+const button = (page, id) => new RegExp(`<button[^>]*data-testid="${id}".*?</button>`).exec(page)?.[0].replace(/<[^>]*>/g, "");
+
+test("the button of the card says what it does", () => {
+  assert.equal(button(html(createElement(ScannerCard, { initialMode: "humanizer" })), "scan-button"), "Humanize");
+  assert.equal(button(html(createElement(ScannerCard, {})), "scan-button"), "Scan");
+});
+
+test("each result has a way to humanize, also a text that reads as human", () => {
+  for (const cls of ["ai", "mixed", "human"]) {
+    const ctx = { text: "A made-up text.", currentText: "", result: { document: { ...document, class: cls }, sentences: [], paragraphs: [] }, setMarks() {}, setTab() {}, activeMarkId: null, setActiveMarkId() {}, focusRange() {} };
+    assert.equal(button(html(createElement(AiTab, { ctx })), "humanize-button"), "Humanize this text", cls);
+  }
+});
+
+test("Humanize starts one rewrite after the check, also after a reload, and a scan starts none", async () => {
+  await store.startScan({ text: "one", kind: "humanizer", humanize: true });
+  const page = await reloaded();
+  assert.equal(page.takeHumanize()?.text, "one");
+  assert.equal(page.takeHumanize(), null, "one press, one rewrite");
+  assert.equal((await reloaded()).takeHumanize(), null, "a later reload starts nothing");
+  await store.startScan({ text: "two", kind: "humanizer", parentId: "x" }); // "Scan this version"
+  assert.equal(store.takeHumanize(), null);
+});
+
+test("the check fails: nothing starts, and the press is not forgotten", async () => {
+  up = false;
+  await store.startScan({ text: "one", kind: "humanizer", humanize: true });
+  assert.equal(store.takeHumanize(), null);
+  assert.equal(store.getScan().humanize, true);
+});
+
+test("Humanize on a text with a rewrite: the versions show and nothing runs again; a run that waits goes on", async () => {
+  const steps = [];
+  const stepFn = async (req) => {
+    steps.push(req.step);
+    if (req.step === "scan") return { ...req, class: "human", ai_probability: 0.1 };
+    return { ...req, text: req.step === "styles" ? "new words" : req.text, changed: req.step === "styles", ai_probability: 0.1 };
+  };
+  const settled = async () => {
+    while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
+    return run.getRun();
+  };
+  run.humanize({ original: "old words", stepFn });
+  run.leaveRun("old words"); // another page in the middle
+  assert.equal((await settled()).status, "paused");
+  run.humanize({ original: "old words", stepFn });
+  assert.equal((await settled()).outcome, "human");
+  assert.deepEqual(steps, ["styles", "sweep", "review", "scan"]);
+  run.closeRun();
+  run.humanize({ original: "old words", stepFn });
+  assert.deepEqual([run.getRun().closed, run.getRun().versions.length, steps.length], [false, 2, 4]);
+  // Stop before the first version: there is nothing to show, so a new run starts.
+  run.humanize({ original: "third text", stepFn });
+  run.stopRun();
+  run.humanize({ original: "third text", stepFn });
+  assert.equal((await settled()).outcome, "human");
+});

@@ -19,7 +19,7 @@ Each line below was run with real input on 2026-12-13.
 |---|---|---|
 | AI detector | `/`, `/scan` | Scans 250 to 60,000 characters. Verdict, AI / mixed / human split, sentence highlights, Advanced statistics, AI Vocab view. PDF, DOCX and TXT upload. |
 | Plagiarism | `/plagiarism-checker` | Searches the open web with keyless search, matches passages (winnowing + seed-extend), shows sources and matched words. |
-| Humanizer | `/humanizer` | A "Humanize this text" button in the result starts a live run of up to 5 rounds: style rewrites, sentence sweeps, a meaning check by Claude, and a full AI scan, until the scan says human. Pause, play, undo, redo and revert. See "Humanizer meaning check" below and `docs/humanizer-steps.md`. |
+| Humanizer | `/humanizer` | The button Humanize scans the text and starts a live run of up to 5 rounds (in any result, "Humanize this text" does the same): style rewrites, sentence sweeps, a meaning check by Claude, and a full AI scan, until the scan says human. Pause, play, undo, redo and revert. See "Humanizer meaning check" below and `docs/humanizer-steps.md`. |
 | Grammar | `/grammar-check`, `/grammar-check/editor` | Harper rules in the browser plus the local model; Accept and Dismiss per issue. |
 | AI vocabulary | `/ai-vocabulary` | Marks 6,435 words and phrases that language models use much more often than people. |
 | Expert feedback | `/expert-feedback`, `/expert-feedback/review`, `/expert-feedback/grade` | Rubric review with scores per criterion and comments tied to sentences. 16 reviewer templates, custom reviewers, batch grading. |

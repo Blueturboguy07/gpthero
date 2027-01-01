@@ -5,7 +5,7 @@ import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/humanizer-parts";
-import { engineStep, mockEnabled, mockStep, reopenRun, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
+import { engineStep, humanize, mockEnabled, mockStep, reopenRun, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
 import type { DocClass } from "@/lib/scan/types";
 import { HumanizePanel, REPLACE_LINE } from "./humanize-panel";
 
@@ -19,8 +19,20 @@ export interface HumanizeTarget {
  * Start the live humanizer run of a scanned text. The button below the AI rating and the dock over the document
  * both call it, so both control the same run (one run at a time, lib/scan/humanizer-run.ts).
  */
-export function startHumanize({ text, scanId, originalScan }: HumanizeTarget) {
-  startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
+export function startHumanize(target: HumanizeTarget) {
+  startRun(runOptions(target));
+}
+
+/**
+ * "Humanize" was pressed on the scanner card and the scan is ready (/scan): the rewrite starts without a second press.
+ * A long text waits for the button, which says first in how many parts it runs.
+ */
+export function humanizeScan(target: HumanizeTarget) {
+  if (humanizerParts(target.text) === 1) humanize(runOptions(target));
+}
+
+function runOptions({ text, scanId, originalScan }: HumanizeTarget) {
+  return { original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep };
 }
 
 /** Said before a run of a long text starts. */
@@ -41,7 +53,7 @@ function usePulse() {
 }
 
 /**
- * "Humanize this text": shown right below the AI rating when the result is AI or mixed.
+ * "Humanize this text": shown right below the AI rating. It glows when the result is AI or mixed.
  * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
  * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
  * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
@@ -76,7 +88,7 @@ export function HumanizeButton(props: HumanizeTarget) {
         onMouseEnter={pulse.onMouseEnter}
         className={cn(
           "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring",
-          pulse.className,
+          props.originalScan?.class !== "human" && pulse.className,
         )}
       >
         <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />

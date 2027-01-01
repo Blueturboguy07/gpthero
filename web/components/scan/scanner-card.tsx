@@ -50,7 +50,7 @@ function chipsFromExamples(list: ExampleText[]): ChipDef[] {
 /**
  * Landing scanner card (ui-spec.md section e). Two modes: AI Detector and
  * Humanizer. Both modes run the same detection. A scan stays in this tab: the button shows a loading
- * state, then the result opens at /scan.
+ * state, then the result opens at /scan. In Humanizer mode the rewrite starts there.
  */
 export function ScannerCard({
   initialMode = "ai",
@@ -64,6 +64,7 @@ export function ScannerCard({
   const router = useRouter();
   const { toast } = useToast();
   const [mode, setMode] = useState<ScanKind>(initialMode);
+  const verb = mode === "humanizer" ? "humanize" : "scan";
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -117,7 +118,7 @@ export function ScannerCard({
         setText(r.text);
         setInputKind("upload");
         if (r.warnings?.length) toast({ kind: "info", message: r.warnings.join(" ") });
-        if (!r.meets_min_length) setError(`Please enter at least ${MIN_CHARS} characters to scan.`);
+        if (!r.meets_min_length) setError(`Please enter at least ${MIN_CHARS} characters to ${verb}.`);
       } catch (e) {
         if ((e as Error).name !== "AbortError") toast({ kind: "error", message: errorMessage(e) });
       } finally {
@@ -127,18 +128,18 @@ export function ScannerCard({
         }
       }
     },
-    [toast, publik],
+    [toast, publik, verb],
   );
 
   const scan = async () => {
     if (busy) return;
     const trimmed = text.trim();
     if (trimmed.length < MIN_CHARS) {
-      setError(`Please enter at least ${MIN_CHARS} characters to scan.`);
+      setError(`Please enter at least ${MIN_CHARS} characters to ${verb}.`);
       return;
     }
     if (wordCount(trimmed) < MIN_WORDS) {
-      setError(`Please enter at least ${MIN_WORDS} words to scan.`);
+      setError(`Please enter at least ${MIN_WORDS} words to ${verb}.`);
       return;
     }
     if (chars > MAX_CHARS) {
@@ -159,6 +160,7 @@ export function ScannerCard({
       kind: mode,
       title: firstWords(text),
       inputKind,
+      humanize: mode === "humanizer",
     });
     clearTimeout(timer);
     if (moved) return;
@@ -315,9 +317,10 @@ export function ScannerCard({
                 {chars.toLocaleString("en-US")} characters (limit {MAX_CHARS.toLocaleString("en-US")})
               </span>
             </div>
-            <div className="flex flex-1 items-center gap-3 max-sm:flex-row-reverse max-sm:justify-end">
+            {/* The message gets its own line where it does not fit next to the buttons. */}
+            <div className="flex flex-1 items-center gap-3 max-sm:flex-row-reverse max-sm:flex-wrap max-sm:justify-end xl:flex-wrap xl:justify-end">
               {error ? (
-                <p role="alert" className="flex-1 text-body-sm font-semibold text-red-500">
+                <p role="alert" className="flex-1 text-body-sm font-semibold text-red-500 max-sm:basis-full xl:basis-full xl:text-right">
                   {error}
                 </p>
               ) : (
@@ -333,10 +336,12 @@ export function ScannerCard({
                   icon={<Upload className="size-4" strokeWidth={1.75} aria-hidden />}
                   className="px-5 text-[15px] disabled:opacity-60"
                 >
-                  Upload PDF
+                  <span>
+                    Upload<span className="max-sm:hidden"> PDF</span>
+                  </span>
                 </Button>
                 <Button data-testid="scan-button" variant="dark" size="lg" onClick={scan} loading={busy} arrow={!busy} className="min-w-[103px] px-5 text-[15px]">
-                  {busy ? "Scanning" : "Scan"}
+                  {mode === "humanizer" ? (busy ? "Humanizing" : "Humanize") : busy ? "Scanning" : "Scan"}
                 </Button>
               </div>
             </div>

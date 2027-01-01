@@ -11,7 +11,7 @@ import { countText, labelPrefs, recordScan, type InputKind, type SourceAnswer } 
 import type { DetectResult } from "./types";
 import { EngineError } from "./types";
 
-/** "humanizer" scans run the same detection as "ai" scans. */
+/** "humanizer" scans run the same detection as "ai" scans. With `humanize`, a rewrite starts after it. */
 export type ScanKind = "ai" | "humanizer";
 
 /** Old stored scans can hold a kind that no longer exists (for example "hallucination"): read it as "ai". */
@@ -42,6 +42,8 @@ export interface ScanRecord {
   ask?: "pending" | "done";
   /** p_ask of the answer of this scan (only with `ask`) */
   pAsk?: number;
+  /** "Humanize" was pressed on the scanner card, and the rewrite did not start yet (takeHumanize) */
+  humanize?: boolean;
   /** the answer of the second step of the dialog ("Share this result to improve GPTHero?"), this scan only */
   shared?: "yes" | "no";
 }
@@ -113,6 +115,8 @@ export async function startScan(opts: {
   parentId?: string;
   inputKind?: InputKind;
   answer?: () => SourceAnswer | null;
+  /** /scan starts the rewrite when the result is there */
+  humanize?: boolean;
 }): Promise<ScanRecord> {
   load();
   controller?.abort();
@@ -128,6 +132,7 @@ export async function startScan(opts: {
     status: "running",
     startedAt: Date.now(),
     ...(opts.parentId ? { parentId: opts.parentId } : {}),
+    ...(opts.humanize ? { humanize: true } : {}),
   };
   set(base);
   try {
@@ -200,11 +205,19 @@ export function clearAnswer(id: string) {
   if (current?.id === id && current.answer) set({ ...current, answer: null });
 }
 
+/** The finished scan whose "Humanize" press waits for its rewrite. One press gives it one time, also after a reload. */
+export function takeHumanize(): ScanRecord | null {
+  load();
+  if (!current?.humanize || current.status !== "done" || !current.result) return null;
+  set({ ...current, humanize: undefined });
+  return current;
+}
+
 /** Re-run the scan of a page that was reloaded while a scan was running. */
 export function resumeIfNeeded() {
   load();
   if (current && current.status === "running" && !controller) {
-    void startScan({ text: current.text, title: current.title, kind: current.kind, parentId: current.parentId });
+    void startScan({ text: current.text, title: current.title, kind: current.kind, parentId: current.parentId, humanize: current.humanize });
   }
 }
 

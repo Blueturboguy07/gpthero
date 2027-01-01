@@ -10,7 +10,7 @@ import { UseCaseCarousel } from "@/components/source-check/use-case-carousel";
 export const metadata: Metadata = {
   title: "Humanizer",
   description:
-    "Scan a text. If GPTHero finds AI writing, press Humanize this text. GPTHero rewrites the text so that it reads like a person wrote it, then scans it again and shows the new result.",
+    "Paste a text and press Humanize. GPTHero rewrites the text so that it reads like a person wrote it, then scans it again and shows the new result.",
 };
 
 const FAQ = [
@@ -20,7 +20,7 @@ const FAQ = [
   },
   {
     q: "How do I use the Humanizer?",
-    a: "Paste a text in the box at the top of this page and click Scan. If GPTHero finds AI writing in the text, press \"Humanize this text\" in the result. GPTHero then rewrites the text and scans it again.",
+    a: "Paste a text in the box at the top of this page and press Humanize. GPTHero rewrites the text and scans it again. To humanize a text that you scanned, press \"Humanize this text\" in the result.",
   },
   {
     q: "Does the meaning of my text stay the same?",
@@ -32,7 +32,7 @@ const FAQ = [
   },
   {
     q: "Do I have to scan the text first?",
-    a: "Yes. The scan comes first, because the Humanizer works on the text that GPTHero scanned. The scan button on this page runs the same AI detection as on the home page.",
+    a: "No. Press Humanize, and GPTHero scans the text first by itself. It is the same AI detection as on the home page.",
   },
   {
     q: "Which rules apply to the text that I submit?",
@@ -59,8 +59,8 @@ export default function Page() {
               <span className="block font-semibold">for Natural Writing.</span>
             </h1>
             <p className="mt-10 hidden max-w-[590px] text-[16px] leading-6 text-muted sm:block">
-              Scan a text. If GPTHero finds AI writing, press &quot;Humanize this text&quot;. GPTHero rewrites the text so that it
-              reads like a person wrote it, then scans it again and shows the new result.
+              Paste a text and press Humanize. GPTHero rewrites the text so that it reads like a person wrote it, then scans
+              it again and shows the new result.
             </p>
           </div>
           <ScannerCard initialMode="humanizer" className="lg:w-[550px] lg:shrink-0" />
@@ -77,8 +77,8 @@ export default function Page() {
                 Humanizer - Rewrite AI Text in a Natural Voice
               </span>
             }
-            text="GPTHero scans your text first. When it finds AI writing, the Humanizer rewrites the text and keeps the meaning. GPTHero then scans the new text and shows the new result next to your scan. Read the result before you use it."
-            cta={{ label: "Try today", href: "/" }}
+            text="GPTHero scans your text first. Then the Humanizer rewrites it and keeps the meaning. GPTHero then scans the new text and shows the new result next to your scan. Read the result before you use it."
+            cta={{ label: "Try today", href: "/humanizer#top" }}
             media={<AiHighlightMockup />}
           />
         </div>
