@@ -12,7 +12,7 @@ import { useToast } from "@/components/ui/toast";
 import { examples as fetchExamples, errorMessage, extract } from "@/lib/scan/engine";
 import { startScan, type ScanKind } from "@/lib/scan/store";
 import type { ExampleText } from "@/lib/scan/types";
-import { wordCount } from "@/lib/scan/analysis";
+import { NOT_ENGLISH, otherScript, wordCount } from "@/lib/scan/analysis";
 import type { InputKind } from "@/lib/scan/labels";
 import { usePublik } from "@/components/publik/publik-provider";
 import { CostLine, useCostLine } from "./cost-line";
@@ -122,7 +122,7 @@ export function ScannerCard({
         setText(r.text);
         setInputKind("upload");
         if (r.warnings?.length) toast({ kind: "info", message: r.warnings.join(" ") });
-        if (!r.meets_min_length) setError(`Please enter at least ${MIN_CHARS} characters to ${verb}.`);
+        if (!r.meets_min_length) setError(otherScript(r.text) ? NOT_ENGLISH : `Please enter at least ${MIN_CHARS} characters to ${verb}.`);
       } catch (e) {
         if ((e as Error).name !== "AbortError") toast({ kind: "error", message: errorMessage(e) });
       } finally {
@@ -138,6 +138,10 @@ export function ScannerCard({
   const scan = async () => {
     if (busy) return;
     const trimmed = text.trim();
+    if (otherScript(trimmed)) {
+      setError(NOT_ENGLISH);
+      return;
+    }
     if (trimmed.length < MIN_CHARS) {
       setError(`Please enter at least ${MIN_CHARS} characters to ${verb}.`);
       return;
