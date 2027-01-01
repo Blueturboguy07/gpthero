@@ -4,7 +4,9 @@
 //   gpthero_publik  the PublikUser record (it holds the person's publik key), encrypted with AES-256-GCM:
 //                   "v1.<base64url(iv | ciphertext | tag)>", a random 12-byte IV for each write, the user ID as
 //                   additional data (a record copied under another user ID does not open).
-// Both cookies are httpOnly, SameSite=Lax, Path=/ and Secure (except on http://127.0.0.1 or localhost, for tests).
+//   gpthero_out     the user IDs of the last sign-outs, joined with ".". An answer that was on its way at the sign-out
+//                   can set the two cookies of the person again: an ID of this list is never signed in.
+// The cookies are httpOnly, SameSite=Lax, Path=/ and Secure (except on http://127.0.0.1 or localhost, for tests).
 // The keys come from PUBLIK_INSTALL_SECRET with HKDF-SHA256 (node:crypto); the secret itself encrypts nothing.
 //
 // Cookies belong to one request: a route handler calls sessionFrom(req), passes session.store to lib/publik/server.ts,
@@ -15,6 +17,8 @@ import type { PublikStore, PublikUser } from "./server";
 
 export const UID_COOKIE = "gpthero_uid";
 export const RECORD_COOKIE = "gpthero_publik";
+const OUT_COOKIE = "gpthero_out";
+const OUT_MAX = 5;
 const MAX_AGE = 180 * 24 * 3600; // seconds
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -120,8 +124,10 @@ export interface PublikSession {
   store: CookieStore;
   /** the user ID cookie is new (or was forged): the answer sets it */
   newUid: boolean;
-  /** the answer clears both cookies (sign out) */
+  /** the answer clears both cookies and remembers the user ID in `out` (sign out) */
   clear: boolean;
+  /** the user IDs that signed out in this browser, the newest first */
+  out: string[];
   secure: boolean;
 }
 
@@ -136,10 +142,12 @@ function isSecure(req: Request): boolean {
 /** The session of this request: the verified user ID (or a new one) and a store with its decrypted record. */
 export function sessionFrom(req: Request): PublikSession {
   const jar = readCookies(req);
-  const known = verifyUid(jar.get(UID_COOKIE));
+  const out = (jar.get(OUT_COOKIE) ?? "").split(".", OUT_MAX).filter((id) => UUID_RE.test(id));
+  const uid = verifyUid(jar.get(UID_COOKIE));
+  const known = uid && !out.includes(uid) ? uid : null;
   const userId = known ?? randomUUID();
   const record = known ? openRecord(userId, jar.get(RECORD_COOKIE)) : null;
-  return { userId, store: new CookieStore(userId, record), newUid: !known, clear: false, secure: isSecure(req) };
+  return { userId, store: new CookieStore(userId, record), newUid: !known, clear: false, out, secure: isSecure(req) };
 }
 
 function cookie(name: string, value: string, maxAge: number, secure: boolean): string {
@@ -151,6 +159,8 @@ export function withCookies<T extends Response>(s: PublikSession, res: T): T {
   if (s.clear) {
     res.headers.append("set-cookie", cookie(UID_COOKIE, "", 0, s.secure));
     res.headers.append("set-cookie", cookie(RECORD_COOKIE, "", 0, s.secure));
+    const out = s.newUid ? s.out : [s.userId, ...s.out].slice(0, OUT_MAX);
+    if (out.length) res.headers.append("set-cookie", cookie(OUT_COOKIE, out.join("."), MAX_AGE, s.secure));
     return res;
   }
   // Only a request that wrote a record gives the browser an ID: a visit that never needed publik leaves no cookie.
