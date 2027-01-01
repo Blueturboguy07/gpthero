@@ -37,6 +37,7 @@ const keep = () => ask(null);
 
 export function TypedWordsDialog() {
   const action = useSyncExternalStore(subscribe, () => waiting, () => null);
+  useEffect(() => keep, []); // the page went away (Back of the browser): the next text has no question
   return (
     <Modal open={!!action} onClose={keep} labelledBy="typed-words-title" width={420}>
       <div data-testid="typed-words">
