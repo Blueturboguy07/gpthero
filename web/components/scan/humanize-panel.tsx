@@ -83,16 +83,17 @@ function stagesOf(run: HumanizerRun): Stage[] {
   const sweepLabel =
     run.step === "sweep" && !ended ? `Sentence sweep ${run.sweep}` : sweeps.length > 1 ? `Sentence sweeps (${sweeps.length})` : "Sentence sweep";
 
+  const scanLabel = (i: number) => (inRound.slice(0, i).some((l) => l.step === "scan") ? "AI check again" : CHECK_LABEL.scan);
   const checks: Stage[] = inRound.flatMap((l, i) =>
     l.step === "scan"
-      ? { key: `check-${i}`, label: CHECK_LABEL.scan, state: "done" as const, detail: <ScanDetail scan={l} /> }
+      ? { key: `check-${i}`, label: scanLabel(i), state: "done" as const, detail: <ScanDetail scan={l} /> }
       : l.step === "review"
         ? { key: `check-${i}`, label: CHECK_LABEL.review, state: "done" as const, detail: <MeaningDetail review={l} /> }
         : [],
   );
   const step = run.step;
   if ((step === "scan" || step === "review") && !ended && !run.asking) {
-    checks.push({ key: "check-now", label: step === "scan" && find("scan").length ? "AI check again" : CHECK_LABEL[step], state: stateFor(step, false) });
+    checks.push({ key: "check-now", label: step === "scan" ? scanLabel(inRound.length) : CHECK_LABEL.review, state: stateFor(step, false) });
   }
   if (!checks.some((c) => c.label === CHECK_LABEL.scan)) checks.push({ key: "scan", label: CHECK_LABEL.scan, state: "pending" });
   if (!checks.some((c) => c.label === CHECK_LABEL.review)) {
@@ -393,7 +394,7 @@ function GoOn({ run }: { run: HumanizerRun }) {
       </p>
       <p className="mt-1 text-[12px] leading-4 text-muted">
         Up to {more} more rounds can run{hosted ? ", and each one costs about as much as a round before" : ""}. If you stop,{" "}
-        {run.best?.meaning ? "" : "Claude checks the meaning of the best version one time, and "}all versions stay
+        {run.best?.meaning ? "" : `Claude checks the meaning of the best version one time${hosted ? ", which also uses credit" : ""}, and `}all versions stay
         {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
