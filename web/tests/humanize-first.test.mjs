@@ -153,11 +153,22 @@ test("Scan this version: the way back to the versions costs nothing, also after 
   assert.deepEqual(page.getScan(), original);
   assert.deepEqual((await reloaded()).getScan(), JSON.parse(JSON.stringify(original)));
   await page.startScan({ text: "a version", parentId: original.id, back: original });
-  page.forgetBack(); // sign-out
-  assert.deepEqual([page.getScan().text, sessionStorage.getItem("litmus:current-scan").includes("the original")], ["a version", false]);
   await page.startScan({ text: "another text" });
   page.scanBack();
   assert.equal(page.getScan().text, "another text", "no way back from a new scan");
+});
+
+test("sign-out: the next person in the tab sees no scanned text, also when a check was running", async () => {
+  await store.startScan({ text: "the text of the first person" });
+  store.clearScan();
+  assert.deepEqual([store.getScan(), map.has("litmus:current-scan"), (await reloaded()).getScan()], [null, false, null]);
+  const running = store.startScan({ text: "the text of the first person" });
+  store.clearScan();
+  await running;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([store.getScan(), map.has("litmus:current-scan")], [null, false]);
+  await store.startScan({ text: "the next person" });
+  assert.equal(store.getScan().status, "done");
 });
 
 test("Scan this version fails, for example without credit: the paid versions stay one press away", async () => {

@@ -17,7 +17,8 @@ import {
 import { useHosted } from "@/components/publik/publik-provider";
 import { signOut } from "@/lib/publik/client";
 import { clearRuns } from "@/lib/scan/humanizer-run";
-import { forgetBack } from "@/lib/scan/store";
+import { clearScan } from "@/lib/scan/store";
+import { clearChecks } from "@/lib/source-check/store";
 import { SectionTitle, SettingsCard } from "./settings-shell";
 
 /** "1 scan", "2 scans" */
@@ -55,8 +56,10 @@ function HostedPrivacySettings() {
             loading={busy}
             onClick={async () => {
               setBusy(true);
-              clearRuns(); // the next person must not see these rewrites
-              forgetBack();
+              // The next person in this tab must not see the scanned texts and their rewrites.
+              clearRuns();
+              clearScan();
+              clearChecks();
               await signOut();
               setBusy(false);
             }}
