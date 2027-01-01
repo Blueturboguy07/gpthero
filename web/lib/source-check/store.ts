@@ -5,6 +5,7 @@
 // text share one request. Finished jobs are kept in sessionStorage (reload-safe, this tab only).
 
 import { useSyncExternalStore } from "react";
+import { onSignOut } from "@/lib/publik/signed-out";
 import { detect, engineFetch, errorMessage } from "@/lib/scan/engine";
 import type { DetectResult } from "@/lib/scan/types";
 import type { PlagiarismResult } from "./types";
@@ -186,6 +187,7 @@ export function clearChecks() {
   }
   emit();
 }
+onSignOut(clearChecks);
 
 /** The document of a result page: undefined during server rendering, null when there is none. */
 export function useDoc(kind: "plagiarism"): ScDoc | null | undefined {

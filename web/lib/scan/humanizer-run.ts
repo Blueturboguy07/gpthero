@@ -22,6 +22,7 @@
 
 import { useSyncExternalStore } from "react";
 import { isHostedClient } from "@/lib/publik/client";
+import { lookForSignOut, onSignOut } from "@/lib/publik/signed-out";
 import { engineFetch, errorMessage } from "./engine";
 import { atRest, loadRuns, MAX_RUNS, saveRuns } from "./humanizer-kept";
 import { HUMANIZER_MAX_WORDS, humanizerWords, joinParts, splitForHumanizer, type TextPart } from "./humanizer-parts";
@@ -200,6 +201,9 @@ export interface HumanizerRun {
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
 export const engineStep: StepFn = async (req, signal) => {
+  // A tab that slept during a sign-out: the next person does not pay for this run.
+  lookForSignOut();
+  signal.throwIfAborted();
   // A dropped connection (network_error) gets one more try after 3 s: every step is safe to run twice.
   try {
     return await engineFetch<StepAnswer>("humanizer/step", { json: req, signal });
@@ -661,6 +665,7 @@ export function clearRuns() {
   saveRuns(kept);
   emit();
 }
+onSignOut(clearRuns);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Dev-only mock: localStorage["gpthero:mock-humanizer"] = "1" makes the run use scripted answers (1-2 s each,

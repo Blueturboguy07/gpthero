@@ -5,6 +5,7 @@
 // /scan. The finished scan is also kept in sessionStorage (reload-safe).
 
 import { useSyncExternalStore } from "react";
+import { onSignOut } from "@/lib/publik/signed-out";
 import { askChance, isAsked } from "./ask-rule";
 import { detect, errorMessage } from "./engine";
 import { countText, labelPrefs, recordScan, type InputKind, type SourceAnswer } from "./labels";
@@ -252,6 +253,7 @@ export function clearScan() {
   }
   emit();
 }
+onSignOut(clearScan);
 
 export function useScan(): ScanRecord | null {
   return useSyncExternalStore(

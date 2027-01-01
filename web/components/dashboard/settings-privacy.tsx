@@ -16,9 +16,6 @@ import {
 } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
 import { signOut } from "@/lib/publik/client";
-import { clearRuns } from "@/lib/scan/humanizer-run";
-import { clearScan } from "@/lib/scan/store";
-import { clearChecks } from "@/lib/source-check/store";
 import { SectionTitle, SettingsCard } from "./settings-shell";
 
 /** "1 scan", "2 scans" */
@@ -56,16 +53,13 @@ function HostedPrivacySettings() {
             loading={busy}
             onClick={async () => {
               setBusy(true);
-              // The next person in this tab must not see the scanned texts and their rewrites.
-              clearRuns();
-              clearScan();
-              clearChecks();
               await signOut();
               setBusy(false);
             }}
           >
             Sign out of publik
           </Button>
+          <p className="mt-2 text-[13px] leading-5 text-muted">This also deletes the scans and the rewrites in every open GPTHero tab of this browser. The draft of the writing studio stays.</p>
         </div>
       </SettingsCard>
     </div>

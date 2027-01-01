@@ -469,3 +469,18 @@ def test_a_rewrite_that_drops_sentences_is_not_used(monkeypatch):
     assert not hz_core.keeps_content(chinese, chinese[:12])
     # One English sentence can still become short, and a short form is no sentence end.
     assert first("The U.S. and the U.K. signed the new treaty on trade and travel today.", "The two countries signed it today.") != []
+
+
+def test_the_page_and_the_engine_know_the_same_number_of_rounds(monkeypatch):
+    """The page runs up to MAX_ROUNDS rounds. The engine refuses a higher round."""
+    import asyncio
+    from features.humanizer import router
+    from litmus_engine.detect import DetectError
+
+    page = (Path(__file__).parents[2] / "web/lib/scan/humanizer-run.ts").read_text()
+    assert f"export const MAX_ROUNDS = {hz_core.MAX_ROUNDS};" in page
+    monkeypatch.setattr(hz_core, "run_step", lambda original, text, step, round_no, *_: {"round": round_no})
+    ask = lambda n: asyncio.run(router.step(router.StepRequest(original=TEXT * 9, text=TEXT * 9, step="sweep", round=n)))
+    assert ask(10) == {"round": 10}
+    with pytest.raises(DetectError, match="1 to 10"):
+        ask(11)

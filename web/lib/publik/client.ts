@@ -6,6 +6,7 @@
 // plan URL, which the server reads fresh at each press.
 
 import type { Left } from "@/lib/scan/humanizer-cost";
+import { startSignOut, watchSignOut } from "./signed-out";
 
 export type PublikState = "loading" | "claimed" | "sign_in" | "unreachable";
 
@@ -72,6 +73,7 @@ export function initPublik(hosted: boolean, scriptUrl: string) {
   embedScript = scriptUrl;
   if (snap.hosted === hosted) return;
   snap = { ...snap, hosted, state: hosted ? "loading" : "claimed" };
+  if (hosted) watchSignOut();
 }
 
 /** True in the hosted version (only after the provider mounted; false on the server). */
@@ -264,9 +266,11 @@ export function handlePublikError(status: number, code: string | undefined, mess
   return false;
 }
 
-/** Sign out of publik in this browser (clears the two cookies). */
+/** Sign out of publik in this browser: clears the two cookies, and the texts and rewrites in every open tab. */
 export async function signOut(): Promise<void> {
+  const done = startSignOut();
   await fetch("/api/publik/signout", { method: "POST", credentials: "same-origin" }).catch(() => null);
   update({ state: "loading", left: null });
   await refresh();
+  done();
 }
