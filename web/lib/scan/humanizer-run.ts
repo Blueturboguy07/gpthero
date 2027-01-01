@@ -157,6 +157,8 @@ export interface HumanizerRun {
   results: PartResult[];
   /** the version of the current part with the lowest AI chance (without the ones that the review repaired) */
   best: Checked | null;
+  /** `best` before the newest version took its place: it is the best again when Claude repairs the newest one */
+  before?: Checked | null;
   /** the same, of the versions with a meaning check */
   sure?: Checked | null;
   /** the meaning check of the current text of the part, and the problems that it left. Missing: not checked. */
@@ -475,7 +477,7 @@ function apply(ans: StepAnswer) {
     patch.review = ans.review;
     const [before, after] = [joinParts(s.parts, s.bodies), joinParts(s.parts, bodies)];
     versions = versions.map((v) => (v.text === after ? { ...v, meaning: patch.meaning } : v.text === before ? { ...v, meaning: "problem" } : v));
-    if (changed && best?.body === prev) best = s.sure ?? null;
+    if (changed && best?.body === prev) best = s.before ?? s.sure ?? null;
   }
   const now: HumanizerRun = { ...s, ...patch, bodies, versions, cursor, best };
 
@@ -506,7 +508,10 @@ function apply(ans: StepAnswer) {
       // Where no word changed there is no meaning to check.
       const meaning = s.meaning ?? (bodies[s.part].trim() === s.parts[s.part].body.trim() ? "kept" : undefined);
       const checked: Checked = { body: bodies[s.part], round: s.round, class: cls, ai_probability: p, lost: s.lost, meaning };
-      if (!best || p <= best.ai_probability) best = checked;
+      if (!best || p <= best.ai_probability) {
+        patch.before = best;
+        best = checked;
+      }
       if (meaning && (!s.sure || p <= s.sure.ai_probability)) patch.sure = checked;
       const next = { ...now, best };
       if (cls === "human") Object.assign(patch, meaning ? endPart(next, checked) : { step: "review" });
@@ -558,7 +563,7 @@ function endPart(s: HumanizerRun, kept: Checked): Partial<HumanizerRun> {
   if (s.part < s.parts.length - 1) {
     if (s.last === "stop") return { bodies, versions, results, cursor: end, status: "stopped", outcome: "stopped" };
     // The meaning checklist and the best versions belong to one part.
-    const fresh = { points: undefined, review: undefined, best: null, sure: null, lost: undefined, meaning: undefined, last: undefined, goOn: undefined };
+    const fresh = { points: undefined, review: undefined, best: null, before: null, sure: null, lost: undefined, meaning: undefined, last: undefined, goOn: undefined };
     return { ...fresh, bodies, versions, results, cursor, part: s.part + 1, round: 1, step: "styles", sweep: 1 };
   }
   const passed = results.every((r) => r.class === "human");

@@ -753,7 +753,9 @@ test("whatever the checks say, a run that ends gives a version with both checks 
       else if (answer) stopHere();
       else {
         free = true;
+        const own = s.versions.filter((v, i) => i && (v.part ?? 0) === s.part && v.ai_probability !== undefined && v.meaning !== "problem");
         stopNow();
+        assert.equal(getRun()!.results[s.part].ai_probability, Math.min(...own.map((v) => v.ai_probability!)), `case ${k}: the best version`);
       }
     }
     assert.ok(s.status === "done" || s.outcome === "stopped", `case ${k}`);
