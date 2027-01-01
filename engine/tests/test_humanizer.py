@@ -320,6 +320,8 @@ def test_a_text_with_no_usable_point_does_not_start_again(monkeypatch):
     "« Bonjour. » |« Ça va ? » |Écoutez-moi. |Il part. |« Oui. » |Elle reste.",
     "«Hola.» |“¿Qué tal?” |Él se fue. |«Bien.» |¿Y ella?",
     "“We need the buses,” the mayor said. |He said “yes”. |The “new” plan (see p. 3) works.",
+    "He likes sweets, e.g. “candy” and “cake”. |She does not. |“No.” |“why?” |He left.\n|“so what,” she said.",
+    "Il aime les mots, p. ex. « doux » et « amer ». |« Oui. » |Er mag Wörter wie z.B. »süß« und »sauer«.",
 ])
 def test_a_sentence_ends_before_its_closing_quote(text):
     want = text.split("|")
@@ -342,6 +344,16 @@ def test_a_rewritten_quotation_keeps_its_marks(monkeypatch):
     answers = ["\"We want the buses.\"", "\"We want them now,\" he said.", "\"He wants the buses now.\""]
     monkeypatch.setattr(hz_core, "chat", lambda m, **k: _J({"items": [{"n": i + 1, "rewrites": [a]} for i, a in enumerate(answers)]}))
     assert hz_core.alternatives("", sents) == [[answers[0]], [answers[1]], ["He wants the buses now."]]
+
+
+def test_a_text_that_starts_or_ends_with_a_quotation_keeps_its_marks(monkeypatch):
+    text = "\"We need the buses,\" the mayor said. Nobody had a question, so he left with the words: \"We will see.\""
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: _J(content=text))
+    assert hz_core.rewrite(text, "plain") == text
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: _J(content=f"<text>\n{text}\n</text>"))
+    assert hz_core.repair_meaning(text, text.replace("Nobody", "Somebody"), [{"kind": "number", "line": "x"}]) == text
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: _J(content='"The plan works."'))
+    assert hz_core.rewrite("The plan is good.", "plain") == "The plan works."
 
 
 SCRIPTS = {
@@ -378,6 +390,18 @@ def test_the_meaning_check_works_in_every_script(monkeypatch, name):
     assert (r["total"], r["kept"], r["found"], r["text"]) == (3, 3, 1, original)
     points = asked[0].split("\n\nREWRITE:")[0]
     assert [points.count(s[1:-2]) for s in sents] == [1, 1, 1]  # each point carries its own sentence, not the whole text
+
+
+def test_many_empty_lines_are_cut_fast():
+    import time
+    t = time.time()
+    assert hz_core._context("The plan works", "The plan works. " * 99 + "\n" * 40000 + "1 The end.").startswith("The plan works.")
+    assert time.time() - t < 2  # 11 s before
+
+
+def test_a_greek_letter_does_not_hide_an_accent_of_two_characters():
+    assert hz_core._found("le cafe\u0301 est bon", "Le cafe\u0301 est bon, \u03b1 = 0,05.")
+    assert hz_core._found("\u0439\u043e\u0434", "\u0438\u0306\u043e\u0434")  # the same Russian word, written in two ways
 
 
 def test_a_latin_text_is_looked_up_as_before():

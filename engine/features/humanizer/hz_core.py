@@ -105,7 +105,7 @@ def better(a: dict, b: dict) -> bool:
 def rewrite(text: str, style: str, temperature: float = 0.9) -> str:
     r = chat([{"role": "system", "content": BASE + " " + STYLES[style]}, {"role": "user", "content": text}],
              options={"temperature": temperature, "num_predict": max(256, int(words(text) * 2.2))}, timeout=90)
-    return clean(r.content)
+    return clean(r.content, _quoted(text))
 
 
 def parts_of(text: str) -> list[str]:
@@ -253,8 +253,15 @@ _CLOSE = "\"')\\]\u201d\u2019\u201c\u2018\u00bb\u00ab\u203a\u2039"
 _OPEN = "\"'(\\[\u201c\u2018\u201e\u201a\u00ab\u2039"
 _CLOSERS = rf"(?:[{_CLOSE}]|[ \u00a0\u202f][\u00bb\u203a](?=\s))"
 _START = rf"[A-Z{_OPEN}]|[\u00bb\u203a](?=\S)"
-_SENT = re.compile(rf"(?<=[.!?])\s+(?={_START})|(?<=[.!?\u2026]){_CLOSERS}+\s+(?={_START}|[\u00c0-\u00d6\u00d8-\u00de\u0152\u00a1\u00bf])")
+# "e.g. “candy”" goes on: after a dot, one of these marks before a small letter starts no sentence.
+_GOES_ON = r"(?<=\.)[^\S\n]+[\u201c\u2018\u201e\u201a\u00ab\u2039\u00bb\u203a]\s?[a-z\u00df-\u00f6\u00f8-\u00ff\u0153]"
+_SENT = re.compile(rf"(?!{_GOES_ON})(?<=[.!?])\s+(?={_START})|(?<=[.!?\u2026]){_CLOSERS}+\s+(?={_START}|[\u00c0-\u00d6\u00d8-\u00de\u0152\u00a1\u00bf])")
 _QUOTES = tuple("\"\u201c\u201d\u201e\u2018\u2019\u201a\u00ab\u00bb\u2039\u203a")
+
+
+def _quoted(t: str) -> bool:
+    """The text itself starts or ends with a quotation mark: clean must not take it away from a rewrite."""
+    return t.strip().startswith(_QUOTES) or t.strip().endswith(_QUOTES)
 
 
 def split_sentences(text: str) -> list[str]:
@@ -277,8 +284,7 @@ def alternatives(text: str, sents: list[str], n: int = ALTS) -> list[list[str]]:
         k = it.get("n") if isinstance(it, dict) else None
         if isinstance(k, int) and 1 <= k <= len(sents):
             src = sents[k - 1]
-            quoted = src.strip()[:1] in _QUOTES or src.strip()[-1:] in _QUOTES
-            alts = [clean(a, quoted) for a in it.get("rewrites", []) if isinstance(a, str)]
+            alts = [clean(a, _quoted(src)) for a in it.get("rewrites", []) if isinstance(a, str)]
             out[k - 1] = [a for a in alts if a and a != src.strip() and 0.4 * words(src) <= words(a) <= 2.2 * words(src)][:n]
     return out
 
@@ -494,7 +500,7 @@ def claude_edit(original: str, current: str) -> dict:
               {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{current}"}],
              model=EDITOR_MODEL, options={"temperature": 0.2, "num_predict": 300 + int(words(current) * 2.5)}, timeout=120)
     m, l = _TAG("text").search(r.content or ""), _TAG("lost").search(r.content or "")
-    text = clean(m.group(1)) if m else ""
+    text = clean(m.group(1), _quoted(current)) if m else ""
     if not text or not (0.6 * words(current) <= words(text) <= 1.5 * words(current)):
         return {"text": current, "ok": False, "lost": [], "model": r.model}
     lost = [x.strip("-• ").strip() for x in (l.group(1) if l else "").splitlines()]
@@ -584,7 +590,7 @@ def _norm(t: str) -> str:
     """Lower case, straight quotes, words only: the form in which a quote is looked up in a text."""
     t = t.lower().replace("\u2019", "'").replace("\u2018", "'")
     if _other_script(t):
-        t = unicodedata.normalize("NFC", t)
+        t = unicodedata.normalize("NFC", re.sub("(?<=[a-z])[\u0300-\u036f]+", " ", t))
     return " ".join(t.translate(_LETTERS).split())
 
 
@@ -635,7 +641,7 @@ def meaning_points(original: str) -> list[dict]:
 
 # The sentence ends that split_sentences does not know: the marks of other scripts, and a sentence that starts in one.
 _END_OTHER = re.compile(rf"(?<=[\u3002\uff01\uff1f\uff61\u0964\u0965\u061f\u06d4\u0589\u1362])[{_CLOSE}\u300d\u300f\uff09\u300b]*\s*"
-                        rf"|(?:(?<=[.!?\u2026]){_CLOSERS}*\s+|\n\s*)(?=[{_OPEN}]*([^\W\d_]))")
+                        rf"|(?:(?<=[.!?\u2026]){_CLOSERS}*\s+|(?<=\S)[^\S\n]*\n\s*)(?=[{_OPEN}]*([^\W\d_]))")
 
 
 def _pieces(text: str) -> list[str]:
@@ -709,7 +715,7 @@ def repair_meaning(original: str, text: str, issues: list[dict]) -> str:
               {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{text}\n\nPROBLEMS:\n" + "\n".join(probs)}],
              model=EDITOR_MODEL, options={"temperature": 0, "num_predict": 300 + int(_size(text) * 2.5)}, timeout=120)
     m = _TAG("text").search(r.content or "")
-    out = clean(m.group(1)) if m else ""
+    out = clean(m.group(1), _quoted(text)) if m else ""
     return out if out and 0.8 * _size(text) <= _size(out) <= 1.3 * _size(text) else text
 
 
