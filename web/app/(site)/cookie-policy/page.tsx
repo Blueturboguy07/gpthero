@@ -24,26 +24,27 @@ export default function Page() {
   );
 }
 
-// The hosted version: the two sign-in cookies of web/lib/publik/cookie-store.ts.
+// The hosted version: the sign-in cookies of web/lib/publik/cookie-store.ts.
 function HostedCookies() {
   return (
     <LegalPage
       title="Cookie policy"
-      updated="December 29, 2026"
+      updated="January 1, 2027"
       intro="GPTHero does not use tracking or advertising cookies. This page lists what the hosted version keeps in your browser and why."
       sections={[
         { id: "what", title: "What are cookies and local storage", body: (<p>Cookies and local storage are small records that a site keeps in your browser. A site can use them to remember a choice, a draft or a sign-in.</p>) },
         {
           id: "cookies",
-          title: "The two sign-in cookies",
+          title: "The sign-in cookies",
           body: (
             <>
               <p>The hosted version sets two cookies when you start to sign in with publik. Both are needed for the sign-in. Your browser sends them only to GPTHero, and page scripts cannot read them (httpOnly).</p>
               <ul className="list-disc pl-5">
                 <li>gpthero_uid: a random ID for your browser, with a signature so that nobody can make one up. It keeps your scan history apart from other people&apos;s. It lasts 180 days.</li>
                 <li>gpthero_publik: your publik sign-in record, encrypted. It holds the key that publik gave GPTHero for your account. Only GPTHero&apos;s server can open it. It lasts 180 days.</li>
+                <li>gpthero_out: after a sign-out, the random IDs of your last 5 sign-outs in this browser. With it, a late answer cannot sign you in again. It lasts 180 days.</li>
               </ul>
-              <p>Sign out of publik in Settings &gt; Privacy to delete both.</p>
+              <p>Sign out of publik in Settings &gt; Privacy to delete the first two.</p>
             </>
           ),
         },
