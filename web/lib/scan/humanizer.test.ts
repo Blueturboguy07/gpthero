@@ -779,14 +779,14 @@ test("the line says the share of the plan, or of what is left, and never an amou
   const credit = (left: number) => ({ left, plan: 0, planLeft: 0 });
   const M = 1_000_000;
   const said = (words: number, l: Parameters<typeof costLine>[1]) => costLine(words, l)?.replace("This text can use ", "").replace(" You can stop at any time and keep the last version.", "") ?? null;
-  assert.equal(said(700, plan(3 * M)), "up to about a quarter of your plan for this month.");
-  assert.equal(said(1000, plan(3.3 * M)), "up to about a third of your plan for this month.");
+  assert.equal(said(700, plan(3 * M)), "up to about a fifth of your plan for this month.");
+  assert.equal(said(1000, plan(2 * M)), "up to about a third of your plan for this month.");
   assert.equal(said(700, plan(8 * M)), null, "under a tenth of what is left");
-  assert.equal(said(700, plan(8 * M, 6.5 * M)), "up to about half of what you have left.", "a small share of the plan, a large share of the rest");
-  assert.equal(said(700, plan(3 * M, 2.9 * M, 1.4 * M)), "up to about half of what you have left.", "the plan alone cannot pay for it");
-  assert.equal(said(700, credit(1.4 * M)), "up to about half of what you have left.");
-  assert.equal(said(700, credit(0.8 * M)), "nearly all of what you have left.");
-  assert.equal(said(700, credit(0.5 * M)), "all that you have left.");
+  assert.equal(said(700, plan(8 * M, 7 * M)), "up to about half of what you have left.", "a small share of the plan, a large share of the rest");
+  assert.equal(said(700, plan(3 * M, 2.9 * M, 0.9 * M)), "up to about half of what you have left.", "the plan alone cannot pay for it");
+  assert.equal(said(700, credit(0.94 * M)), "up to about half of what you have left.");
+  assert.equal(said(700, credit(0.55 * M)), "nearly all of what you have left.");
+  assert.equal(said(700, credit(0.4 * M)), "all that you have left.");
   assert.equal(said(700, credit(20 * M)), null);
   for (const none of [null, credit(0), credit(NaN)]) assert.equal(said(700, none), null);
   for (let w = 40; w < 11_000; w += 7) {

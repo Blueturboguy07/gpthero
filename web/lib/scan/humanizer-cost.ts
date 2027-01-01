@@ -2,14 +2,15 @@
 
 import { HUMANIZER_MAX_WORDS, PART_TARGET_WORDS } from "./humanizer-parts";
 
-/** [words of one part, use]. One of ten real runs used more than this (513 finished runs, Dec 23 to 31, 2026). The unit
- *  is the one of the publik wallet (*_micros). Between two rows the use grows evenly. */
+/** [words of one part, use]. One of ten runs uses more than this: 512 finished runs of Dec 23 to 31, 2026, calculated
+ *  for the order "AI check first, then Claude". The unit is the one of the publik wallet (*_micros). Between two rows the
+ *  use grows evenly. */
 const USE: [number, number][] = [
-  [100, 140_000],
-  [500, 560_000],
-  [700, 700_000],
-  [1000, 1_140_000],
-  [2500, 1_580_000],
+  [100, 120_000],
+  [500, 370_000],
+  [700, 470_000],
+  [1000, 660_000],
+  [2500, 1_360_000],
 ];
 
 /** What a person can still use, in the unit of the publik wallet. */
