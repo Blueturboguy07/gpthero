@@ -261,9 +261,11 @@ _QUOTES = tuple("\"\u201c\u201d\u201e\u2018\u2019\u201a\u00ab\u00bb\u2039\u203a"
 
 # The sentence ends that _SENT does not know: the marks of other scripts, and a sentence that starts with ¿ or ¡ or with a
 # letter that is not A to Z (_starts). A single letter with a dot ("А. С. Пушкин", "г. Тула", "M. Élie") ends no sentence.
+# After these marks, “ ‘ « open the next sentence (in Chinese there is no space before them). A Greek question ends with ";".
 _MARKS = "\u3002\uff01\uff1f\uff61\u0964\u0965\u061f\u06d4\u0589\u1362"
-_END_OTHER = re.compile(rf"(?<=[{_MARKS}])(?![{_MARKS}])[{_CLOSE}\u300d\u300f\uff09\u300b]*\s*"
-                        rf"|(?<=[.!?\u2026])(?<!\b[^\W\d_\uac00-\ud7a3]\.){_CLOSERS}*\s+(?=[\u00a1\u00bf]|[{_OPEN}]*([^\W\d_]))")
+_END_OTHER = re.compile(rf"(?<=[{_MARKS}])(?![{_MARKS}])[\"')\]\u201d\u2019\u00bb\u203a\u300d\u300f\uff09\u300b]*\s*"
+                        rf"|(?:(?<=[.!?\u2026])(?<!\b[^\W\d_\uac00-\ud7a3]\.)|(?<=[\u0370-\u03ff\u1f00-\u1fff]{{2}}[;\u037e]))"
+                        rf"{_CLOSERS}*\s+(?=[\u00a1\u00bf]|[{_OPEN}]*([^\W\d_]))")
 
 
 def _starts(c: str) -> bool:
