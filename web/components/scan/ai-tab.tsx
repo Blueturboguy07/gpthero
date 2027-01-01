@@ -32,6 +32,7 @@ import { ExportMenu } from "./export";
 import { ImpactBar, IntensityDots } from "./impact";
 import { ProbabilityChips, VerdictBlock } from "./verdict";
 import { HumanizeButton } from "./humanize-button";
+import { sameText } from "@/lib/scan/humanizer-run";
 import { ShowInText } from "./show-in-text";
 import type { AiSegment, Mark, ResultTabContext } from "./types";
 import { mergeByKey } from "./extensions";
@@ -130,7 +131,7 @@ export function AiTab({
           text={ctx.text}
           scanId={ctx.scanId}
           originalScan={{ ai_probability: d.ai_probability, class: d.class }}
-          edited={ctx.currentText !== ctx.text}
+          edited={!sameText(ctx.currentText, ctx.text)}
           onHumanizeEdited={ctx.onHumanizeEdited}
         />
 
