@@ -55,6 +55,8 @@ function browserTab(sessionStorage = new Storage()) {
     t.scan = await import(`../lib/scan/store.ts${page}`);
     t.run = await import(`../lib/scan/humanizer-run.ts${page}`);
     t.checks = await import(`../lib/source-check/store.ts${page}`);
+    t.engine = await import(`../lib/scan/engine.ts${page}`);
+    t.dashboard = await import(`../lib/dashboard/client.ts${page}`);
     t.publik.initPublik(true, "");
     return t;
   };
@@ -104,7 +106,7 @@ test("sign-out in one tab: the other tab forgets all and its request ends; it lo
   first.as();
   await first.publik.signOut();
   assert.deepEqual(order, [["/api/publik/signout", "pressed"], ["/api/publik/state", "pressed"]]);
-  assert.deepEqual([texts(first), first.run.getRun(), first.scan.getScan(), first.stopped, first.loads], [[], null, null, 1, []]);
+  assert.deepEqual([texts(first), first.run.getRun(), first.scan.getScan(), first.stopped, first.loads], [[], null, null, 1, ["/scan"]]);
   other.wake("storage");
   other.wake("focus");
   assert.deepEqual(other.loads, ["/scan"]);
@@ -129,6 +131,33 @@ test("a tab that slept looks when it wakes up, and it pays no step for the next 
   assert.deepEqual([second.run.getRun(), texts(second), second.loads], [null, [], ["/scan"]]);
 });
 
+test("a tab that slept in a list of papers or a dashboard scan pays nothing and stores no text for the next person", async () => {
+  const other = await browserTab().open();
+  signedIn(other);
+  await other.publik.refresh();
+  const first = await browserTab().open();
+  signedIn(first);
+  await first.publik.signOut(); // the other tab sleeps. The next person signs in, and the tab goes on where it was.
+  other.as();
+  const before = other.calls.length;
+  await assert.rejects(other.engine.engineFetch("writing-studio/review", { json: { text: "paper 2 of the first person" } }), { name: "AbortError" });
+  await assert.rejects(other.dashboard.api.saveScan({ title: "", text: "the text of the first person", selected: [], result: {} }), { name: "AbortError" });
+  assert.deepEqual([other.calls.length - before, other.loads], [0, ["/scan"]]);
+});
+
+test("the tab with the button: a list of papers that still runs there ends too, and the page loads again", async () => {
+  const t = await browserTab().open();
+  signedIn(t);
+  await t.publik.refresh();
+  const answer = t.answer;
+  t.answer = async (url, init) => {
+    if (url.endsWith("/signout")) await assert.rejects(t.engine.engineFetch("writing-studio/review", { json: { text: "paper 2" } }), { name: "AbortError" });
+    return answer(url, init);
+  };
+  await t.publik.signOut();
+  assert.deepEqual([t.calls.filter((c) => c.endsWith("/review")).length, t.loads], [0, ["/scan"]]);
+});
+
 test("a tab that the browser closed and opened again shows no text of before the sign-out", async () => {
   const old = await busyTab();
   const first = await browserTab().open();
@@ -143,6 +172,7 @@ test("a sign-in clears nothing, and a tab is cleared one time for one sign-out",
   const other = await browserTab().open();
   signedIn(other);
   await other.publik.signOut();
+  await other.open();
   await other.publik.refresh(); // signed in again
   await other.scan.startScan({ text: "the next text" });
   other.wake();
@@ -163,6 +193,7 @@ test("Back to a page that the browser kept from before the sign-out: it loads ag
   const now = await browserTab(kept.sessionStorage).open();
   signedIn(now);
   await now.publik.signOut();
+  await now.open();
   await now.scan.startScan({ text: "the next text" });
   kept.wake("pageshow");
   assert.deepEqual(kept.loads, ["/scan"]);

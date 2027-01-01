@@ -2,6 +2,7 @@
 // Next.js proxy at /api/engine/<path> (never to the engine port directly).
 
 import { handlePublikError, isHostedClient, requireSignIn, SIGN_IN_MESSAGE } from "@/lib/publik/client";
+import { stopIfSignedOut } from "@/lib/publik/signed-out";
 import {
   EngineError,
   type DetectResult,
@@ -18,6 +19,7 @@ export const ENGINE_BASE = "/api/engine";
  */
 export async function gateAction(method: string): Promise<void> {
   if (!isHostedClient() || method === "GET" || method === "HEAD") return;
+  stopIfSignedOut();
   if (!(await requireSignIn())) throw new EngineError(401, "sign_in_required", SIGN_IN_MESSAGE);
 }
 

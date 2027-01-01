@@ -1,9 +1,11 @@
 // Browser client for the dashboard route handlers (/api/dashboard/*).
 import { handlePublikError } from "@/lib/publik/client";
+import { stopIfSignedOut } from "@/lib/publik/signed-out";
 import type { Folder, Profile, ScanListItem, ScanRecord, StoredResult, FeatureKey, Summary, Usage, UsagePeriod } from "./types";
 
 async function call<T>(path: string, init?: { method?: string; json?: unknown }): Promise<T> {
   const method = init?.method ?? (init?.json !== undefined ? "POST" : "GET");
+  if (method !== "GET") stopIfSignedOut();
   const res = await fetch(`/api/dashboard/${path}`, {
     method,
     headers: init?.json !== undefined ? { "content-type": "application/json" } : undefined,
