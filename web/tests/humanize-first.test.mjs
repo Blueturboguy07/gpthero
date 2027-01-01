@@ -42,12 +42,14 @@ const { AppRouterContext } = await import("next/dist/shared/lib/app-router-conte
 const { ToastProvider } = await import("../components/ui/toast.tsx");
 const { AiTab } = await import("../components/scan/ai-tab.tsx");
 const { ScannerCard } = await import("../components/scan/scanner-card.tsx");
+const { startHumanize } = await import("../components/scan/humanize-button.tsx");
 const store = await import("../lib/scan/store.ts");
 const run = await import("../lib/scan/humanizer-run.ts");
 let loads = 0;
 /** The scan store after a reload of the page. */
 const reloaded = () => import(`../lib/scan/store.ts?reload=${loads++}`);
 const html = (el) => renderToString(createElement(AppRouterContext.Provider, { value: {} }, createElement(ToastProvider, null, el)));
+const context = ({ cls = "ai", ...more } = {}) => ({ text: "A made-up text.", currentText: "A made-up text.", result: { document: { ...document, class: cls }, sentences: [], paragraphs: [] }, setMarks() {}, setTab() {}, activeMarkId: null, setActiveMarkId() {}, focusRange() {}, ...more });
 const button = (page, id) => new RegExp(`<button[^>]*data-testid="${id}".*?</button>`).exec(page)?.[0].replace(/<[^>]*>/g, "");
 
 test("the button of the card says what it does", () => {
@@ -57,9 +59,21 @@ test("the button of the card says what it does", () => {
 
 test("each result has a way to humanize, also a text that reads as human", () => {
   for (const cls of ["ai", "mixed", "human"]) {
-    const ctx = { text: "A made-up text.", currentText: "", result: { document: { ...document, class: cls }, sentences: [], paragraphs: [] }, setMarks() {}, setTab() {}, activeMarkId: null, setActiveMarkId() {}, focusRange() {} };
-    assert.equal(button(html(createElement(AiTab, { ctx })), "humanize-button"), "Humanize this text", cls);
+    assert.equal(button(html(createElement(AiTab, { ctx: context({ cls }) })), "humanize-button"), "Humanize this text", cls);
   }
+});
+
+test("an edited text: no rewrite of the old text starts", () => {
+  const off = (ctx, id) => new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html(createElement(AiTab, { ctx })))[0].includes("disabled=\"\"");
+  const edited = { currentText: "An edited text." };
+  const scanned = [];
+  const onHumanizeEdited = () => scanned.push(edited.currentText);
+  assert.equal(off(context(), "humanize-button"), false);
+  assert.equal(off(context({ ...edited, onHumanizeEdited }), "humanize-button"), false, "/scan: one press");
+  assert.equal(off(context(edited), "humanize-button"), true, "dashboard: Re-scan first");
+  startHumanize({ text: "A made-up text.", edited: true, onHumanizeEdited });
+  startHumanize({ text: "A made-up text.", edited: true });
+  assert.deepEqual([scanned, run.getRun()], [["An edited text."], null]);
 });
 
 test("Humanize starts one rewrite after the check, also after a reload, and a scan starts none", async () => {

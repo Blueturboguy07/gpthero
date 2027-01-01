@@ -50,6 +50,8 @@ export interface ResultTabContext {
   sourceAnswer?: SourceAnswer | null;
   /** Called after "Undo" on the "You said" line deleted the answer. */
   onAnswerUndone?: () => void;
+  /** "Humanize this text" after an edit: scan `currentText` and start its rewrite. Only /scan sets it. */
+  onHumanizeEdited?: () => void;
 }
 
 /** A tab of the result panel. A tab with the key of a built-in tab replaces it. */

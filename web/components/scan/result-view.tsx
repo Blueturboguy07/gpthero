@@ -69,6 +69,8 @@ export interface ResultViewProps {
    * while a humanizer run of this text exists). /scan sets it after the "who wrote this text?" dialog.
    */
   humanizeDock?: boolean;
+  /** Scan `text` and start its rewrite: "Humanize this text" on a text that was edited after the scan. */
+  onHumanize?: (text: string) => void;
 }
 
 const NO_TABS: ResultTab[] = [];
@@ -114,6 +116,7 @@ export function ResultView({
   sourceAnswer,
   onAnswerUndone,
   humanizeDock,
+  onHumanize,
 }: ResultViewProps) {
   const { toast } = useToast();
   const [tab, setTab] = useState<string>(initialTab || "ai");
@@ -211,8 +214,9 @@ export function ResultView({
       labelSurface,
       sourceAnswer,
       onAnswerUndone,
+      onHumanizeEdited: onHumanize && (() => onHumanize(current)),
     }),
-    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone],
+    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone, onHumanize],
   );
 
   const segments = useMemo(() => [...PACKAGE_AI_SEGMENTS, ...(aiSegments ?? [])], [aiSegments]);
@@ -361,6 +365,8 @@ export function ResultView({
             text={text}
             scanId={scanId}
             originalScan={{ ai_probability: result.document.ai_probability, class: result.document.class }}
+            edited={changed}
+            onHumanizeEdited={ctx.onHumanizeEdited}
             onStart={onDockStart}
           />
         ) : null}

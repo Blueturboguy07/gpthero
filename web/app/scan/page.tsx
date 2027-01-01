@@ -78,6 +78,7 @@ export default function ScanPage() {
           // A re-scan asks no question and stores the parent scan id (an edit pair in the labels store).
           // "Try again" after a failed scan still starts the rewrite when "Humanize" was pressed.
           onRescan={(text, o) => void startScan({ text, kind: o?.withAi && !scan.humanize ? "ai" : scan.kind, title: scan.title, parentId: scan.id, humanize: scan.humanize })}
+          onHumanize={(text) => void startScan({ text, kind: "humanizer", title: scan.title, parentId: scan.id, humanize: true })}
           scanId={scan.result ? scan.id : undefined}
           sourceAnswer={scan.answer}
           onAnswerUndone={() => clearAnswer(scan.id)}
