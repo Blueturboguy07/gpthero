@@ -7,6 +7,7 @@
 //       sweep, repeated while (changed and ai_probability >= 0.2 and sweeps in this round < 6)
 //       review
 //       scan  -> stop when class == "human"
+//       after round 3: ask the person "Go on?" (rounds 4 and 5 run only after "Go on")
 //
 // A text over the limit of one request runs the schedule for part 1, then part 2, and so on (humanizer-parts.ts).
 // Every version is the full document: the finished parts, the current part and the parts not started.
@@ -26,6 +27,8 @@ export type StepName = "styles" | "sweep" | "review" | "scan";
 export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 
 export const MAX_ROUNDS = 5;
+/** After this round the person decides if the run goes on: few texts pass later, and each round is paid. */
+export const ASK_ROUND = 3;
 const MAX_SWEEPS = 6;
 const SWEEP_TARGET = 0.2;
 /** A review has at most 6 Claude calls (hz_core.py: points, check, 2 x repair and check). More: something is wrong. */
@@ -166,6 +169,8 @@ export interface HumanizerRun {
   review?: ReviewNotes;
   /** Close was pressed: the scan shows again, and the versions are kept */
   closed?: boolean;
+  /** The part did not pass in ASK_ROUND rounds: the run is paused until "Go on" (playRun) or "Stop here" (stopHere). */
+  asking?: boolean;
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
@@ -325,7 +330,7 @@ export function humanize(opts: Parameters<typeof startRun>[0]) {
   openRun(opts.original);
   if (!state || !sameText(state.original, opts.original) || (state.status === "stopped" && state.versions.length === 1)) return startRun(opts);
   reopenRun();
-  playRun();
+  if (!state.asking) playRun();
 }
 
 async function loop(runId: number) {
@@ -460,34 +465,36 @@ function apply(ans: StepAnswer) {
       const checked = { body: bodies[s.part], round: s.round, class: cls, ai_probability: p, lost: s.lost };
       const best = !s.best || p <= s.best.ai_probability ? checked : s.best;
       patch.best = best;
-      if (cls !== "human" && s.round < MAX_ROUNDS) {
-        patch.round = s.round + 1;
-        patch.step = "sweep";
-        patch.sweep = 1;
-        break;
-      }
-      // The part ends. It did not pass: a long text goes on with the best version of this part.
-      const kept = cls === "human" ? checked : best;
-      if (long && kept.body !== bodies[s.part]) {
-        bodies = bodies.map((body, i) => (i === s.part ? kept.body : body));
-        addVersion({ label: `Part ${s.part + 1} · best version (round ${kept.round})`, round: s.round, step: "scan", class: kept.class, ai_probability: kept.ai_probability });
-      }
-      const results = [...s.results, { class: kept.class, ai_probability: kept.ai_probability, lost: kept.lost }];
-      patch.results = results;
-      if (s.part < s.parts.length - 1) {
-        // The meaning checklist belongs to one part.
-        Object.assign(patch, { part: s.part + 1, round: 1, step: "styles", sweep: 1, points: undefined, review: undefined, best: null, lost: undefined } satisfies Partial<HumanizerRun>);
-        break;
-      }
-      const passed = results.every((r) => r.class === "human");
-      patch.status = "done";
-      patch.outcome = passed ? "human" : "max_rounds";
-      patch.pausing = false;
-      cursor = long || passed ? versions.length - 1 : bestIndex(versions);
+      if (cls === "human" || s.round >= MAX_ROUNDS) Object.assign(patch, endPart({ ...s, bodies, versions, cursor }, cls === "human" ? checked : best));
+      else if (s.round === ASK_ROUND) Object.assign(patch, { status: "paused", pausing: false, asking: true } satisfies Partial<HumanizerRun>);
+      else Object.assign(patch, nextRound(s));
       break;
     }
   }
-  set({ ...patch, bodies, versions, cursor });
+  set({ bodies, versions, cursor, ...patch });
+}
+
+const nextRound = (s: HumanizerRun) => ({ round: s.round + 1, step: "sweep", sweep: 1 }) satisfies Partial<HumanizerRun>;
+
+/** The part ends with `kept`. When it did not pass, a long text goes on with the best version of this part. `stop`: the
+ *  parts after it do not run. */
+function endPart(s: HumanizerRun, kept: NonNullable<HumanizerRun["best"]>, stop = false): Partial<HumanizerRun> {
+  const long = s.parts.length > 1;
+  let { bodies, versions, cursor } = s;
+  if (long && kept.body !== bodies[s.part]) {
+    bodies = bodies.map((body, i) => (i === s.part ? kept.body : body));
+    if (cursor === versions.length - 1) cursor++;
+    const label = `Part ${s.part + 1} · best version (round ${kept.round})`;
+    versions = [...versions, { text: joinParts(s.parts, bodies), label, round: s.round, step: "scan", part: s.part, class: kept.class, ai_probability: kept.ai_probability }];
+  }
+  const results = [...s.results, { class: kept.class, ai_probability: kept.ai_probability, lost: kept.lost }];
+  if (s.part < s.parts.length - 1) {
+    if (stop) return { bodies, versions, results, cursor: versions.length - 1, status: "stopped", outcome: "stopped" };
+    // The meaning checklist belongs to one part.
+    return { bodies, versions, results, cursor, part: s.part + 1, round: 1, step: "styles", sweep: 1, points: undefined, review: undefined, best: null, lost: undefined };
+  }
+  const passed = results.every((r) => r.class === "human");
+  return { bodies, versions, results, cursor: long || passed ? versions.length - 1 : bestIndex(versions), status: "done", outcome: passed ? "human" : "max_rounds", pausing: false };
 }
 
 /** The version with the lowest scanned AI chance (the newest one on a tie). */
@@ -511,7 +518,7 @@ export function pauseRun() {
   else set({ status: "paused" });
 }
 
-/** Play: go on with the schedule from where it was. After an error it tries the failed step again. */
+/** Play and "Go on": go on with the schedule from where it was. After an error it tries the failed step again. */
 export function playRun() {
   const s = state;
   if (!s) return;
@@ -520,8 +527,13 @@ export function playRun() {
     return;
   }
   if (s.status !== "paused" && s.status !== "error") return;
-  set({ status: "running", pausing: false, error: null });
+  set({ status: "running", pausing: false, error: null, ...(s.asking ? { asking: false, ...nextRound(s) } : {}) });
   void loop(s.id);
+}
+
+/** "Stop here" after ASK_ROUND rounds: the run ends as after the last round. Nothing more runs. */
+export function stopHere() {
+  if (state?.asking && state.best) set({ asking: false, ...endPart(state, state.best, true) });
 }
 
 /** Stop: end the run now (the request in flight is dropped) and keep the versions. */

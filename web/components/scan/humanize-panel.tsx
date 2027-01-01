@@ -6,9 +6,11 @@ import { AlertCircle, Check, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useHosted } from "@/components/publik/publik-provider";
 import { pct } from "@/lib/scan/analysis";
 import { getScan, startScan } from "@/lib/scan/store";
 import {
+  ASK_ROUND,
   MAX_ROUNDS,
   QUIET_CODES,
   bestIndex,
@@ -19,6 +21,7 @@ import {
   revertRun,
   sameText,
   selectVersion,
+  stopHere,
   stopRun,
   undo,
   type HumanizerRun,
@@ -222,8 +225,10 @@ export function HumanizePanel({ run, onNew }: { run: HumanizerRun; onNew: () => 
           </>
         ) : null}
 
+        {run.asking ? <GoOn run={run} /> : null}
+
         {ended ? null : steps}
-        {ended ? null : <NowLine run={run} />}
+        {ended || run.asking ? null : <NowLine run={run} />}
 
         <Controls run={run} />
 
@@ -359,6 +364,32 @@ function NowLine({ run }: { run: HumanizerRun }) {
   );
 }
 
+/** After round 3 the text still reads as AI: the person decides. The run waits, also after a reload. */
+function GoOn({ run }: { run: HumanizerRun }) {
+  const hosted = useHosted();
+  const long = run.parts.length > 1;
+  const more = MAX_ROUNDS - ASK_ROUND;
+  return (
+    <div data-testid="humanize-ask" role="status" className="rounded-lg bg-ai-75 px-3 py-3">
+      <p className="text-[14px] font-semibold leading-5 text-ink">
+        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {ASK_ROUND} rounds. Go on?
+      </p>
+      <p className="mt-1 text-[12px] leading-4 text-muted">
+        Up to {more} more rounds can run{hosted ? ", and each one costs about as much as a round before" : ""}. If you stop, all versions stay
+        {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button data-testid="humanize-go-on" variant="dark" size="md" onClick={playRun}>
+          Go on
+        </Button>
+        <Button data-testid="humanize-stop-here" variant="white" size="md" onClick={stopHere}>
+          Stop here
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** "Part 2", "Parts 1 and 3", "Parts 1, 2 and 4". */
 function partList(numbers: number[]): string {
   if (numbers.length === 1) return `Part ${numbers[0]}`;
@@ -383,14 +414,14 @@ function EndResult({ run }: { run: HumanizerRun }) {
     title = good ? `All ${run.parts.length} parts passed the AI check` : passed ? `${passed} of ${run.parts.length} parts passed the AI check` : "No part passed the AI check";
     body = good
       ? "Each part was checked on its own."
-      : `${partList(failed)} did not pass after ${MAX_ROUNDS} rounds. GPTHero kept the best version of ${failed.length === 1 ? "that part" : "those parts"}.`;
+      : `${partList(failed)} did not pass. GPTHero kept the best version of ${failed.length === 1 ? "that part" : "those parts"}.`;
     body += " Scan this version to check the whole text.";
   } else if (run.outcome === "human") {
     good = true;
     title = `Human after ${plural(run.round, "round")}`;
     body = `AI chance ${pct(last?.ai_probability ?? 0)}%.` + (run.cursor === run.versions.length - 1 ? " The newest version is selected." : "");
   } else if (run.outcome === "max_rounds") {
-    title = `Still ${last?.class === "mixed" ? "mixed" : "AI"} after ${plural(MAX_ROUNDS, "round")}: the best version is selected`;
+    title = `Still ${last?.class === "mixed" ? "mixed" : "AI"} after ${plural(run.round, "round")}: the best version is selected`;
     const best = run.versions[bestIndex(run.versions)];
     body = typeof best?.ai_probability === "number" ? `Best AI chance ${pct(best.ai_probability)}% (${best.label}).` : "";
   } else {
@@ -443,7 +474,7 @@ function Controls({ run }: { run: HumanizerRun }) {
   const atEnd = run.cursor === run.versions.length - 1;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {!ended ? (
+      {!ended && !run.asking ? (
         <div className="flex items-center gap-2">
           {run.status === "error" && run.error?.code === "text_too_long" ? null : run.status === "error" ? (
             <Button data-testid="humanize-retry" variant="dark" size="sm" onClick={playRun} icon={<RotateCcw className="size-3.5" strokeWidth={2} aria-hidden />}>

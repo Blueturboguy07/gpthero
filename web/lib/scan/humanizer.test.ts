@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
-import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
+import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopHere, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
 import { EngineError } from "./types";
 import { changedRanges, changedWordCount } from "./word-diff";
 
@@ -108,6 +108,13 @@ const settled = () =>
     check();
   });
 
+/** The end of a run that gets "Go on" each time it asks. */
+const ended = async () => {
+  let s = await settled();
+  for (; s.asking; s = await settled()) playRun();
+  return s;
+};
+
 /** Every step changes one word of the part; `scan` says how each check ends. */
 function script(opts: { scan?: (part: number, round: number) => number; fail?: (req: StepRequest, part: number) => boolean; bodies: string[] }) {
   const requests: (StepRequest & { part: number })[] = [];
@@ -160,7 +167,7 @@ test("a part that does not pass keeps its best version, and the run goes on", as
   const chances = [0.7, 0.55, 0.8, 0.9, 0.85];
   const { fn, requests } = script({ bodies, scan: (part, round) => (part === 1 ? chances[round - 1] : 0.1) });
   startRun({ original: long, stepFn: fn });
-  const s = await settled();
+  const s = await ended();
   assert.equal(s.outcome, "max_rounds");
   assert.deepEqual(s.results.map((r) => r.class), ["human", "ai", "human"]);
   const best = s.versions.find((v) => v.label === "Part 2 · best version (round 2)");
@@ -277,7 +284,7 @@ test("a text of one part: requests and versions as before", async () => {
       return { step: req.step, round: req.round, text: changed ? req.text.replace("alpha", `r${req.round}`) : req.text, changed };
     },
   });
-  const s = await settled();
+  const s = await ended();
   assert.equal(seen[0].original, text);
   assert.equal(seen[0].text, text);
   assert.equal(s.parts.length, 1);
@@ -483,5 +490,115 @@ test("spaces and line breaks around the text: the rewrite that was paid shows, a
   humanize({ original: block(120).replace(" ", "  "), stepFn: e.fn });
   await settled();
   assert.equal(e.paid.length, 3 * ONCE.length);
+  clearRuns();
+});
+
+// ------------------------------------------------------------------ the question after round 3 (Dec 31, 2026)
+
+/** An engine whose text never passes, or passes in round `pass`. Every sweep changes one word. */
+function stubborn(pass = 99, chances = [0.9, 0.6, 0.7, 0.8, 0.65]) {
+  const paid: string[] = [];
+  let k = 0;
+  const fn: StepFn = async (req) => {
+    paid.push(`${req.round} ${req.step}`);
+    const base: StepAnswer = { step: req.step, round: req.round, text: req.text };
+    if (req.step === "scan") return { ...base, class: req.round >= pass ? "human" : "ai", ai_probability: req.round >= pass ? 0.1 : chances[req.round - 1] };
+    if (req.step === "review") return { ...base, changed: false };
+    return { ...base, text: req.text.replace("alpha", `changed${k++}`), changed: true, ai_probability: 0.1 };
+  };
+  return { fn, paid };
+}
+
+test("still AI after round 3: the run asks, and Go on continues with round 4 with nothing paid two times", async () => {
+  tab();
+  clearRuns();
+  const e = stubborn(4);
+  startRun({ original: block(120), stepFn: e.fn });
+  const s = await settled();
+  assert.deepEqual([s.status, s.asking, s.round, s.step, s.versions.length], ["paused", true, 3, "scan", 5]);
+  const before = [...e.paid];
+  assert.equal(before.at(-1), "3 scan");
+  playRun();
+  const end = await settled();
+  assert.deepEqual([end.status, end.outcome, end.asking, end.round], ["done", "human", false, 4]);
+  assert.deepEqual(e.paid.slice(before.length), ["4 sweep", "4 review", "4 scan"]);
+  assert.equal(new Set(e.paid).size, e.paid.length);
+  clearRuns();
+});
+
+test("the question stays after a reload, Close, another page and a second press on Humanize", async () => {
+  tab();
+  clearRuns();
+  const e = stubborn();
+  startRun({ original: block(120), stepFn: e.fn });
+  await settled();
+  const n = e.paid.length;
+  leaveRun(block(120));
+  humanize({ original: `${block(120)}\n`, stepFn: e.fn });
+  closeRun();
+  const page = await reloaded();
+  page.openRun(block(120));
+  page.reopenRun();
+  page.humanize({ original: block(120), stepFn: e.fn });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([page.getRun()!.status, page.getRun()!.asking, page.getRun()!.round], ["paused", true, 3]);
+  assert.equal(e.paid.length, n, "nothing is paid while the question is open");
+  clearRuns();
+});
+
+test("Stop here ends like the last round: all versions, and the best one is selected", async () => {
+  tab();
+  clearRuns();
+  const e = stubborn();
+  startRun({ original: block(120), stepFn: e.fn });
+  const open = await settled();
+  const n = e.paid.length;
+  stopHere();
+  const s = getRun()!;
+  assert.deepEqual([s.status, s.outcome, s.asking, s.round], ["done", "max_rounds", false, 3]);
+  assert.equal(s.versions.length, open.versions.length);
+  assert.equal(s.versions[s.cursor].ai_probability, 0.6);
+  playRun();
+  assert.equal(e.paid.length, n);
+  clearRuns();
+});
+
+test("Pause in the third AI check: the question comes, and one Play is enough", async () => {
+  tab();
+  clearRuns();
+  const e = stubborn(4);
+  startRun({ original: block(120), stepFn: (req, signal) => (req.step === "scan" && req.round === 3 && pauseRun(), e.fn(req, signal)) });
+  assert.equal((await settled()).asking, true);
+  playRun();
+  assert.equal((await settled()).outcome, "human");
+  clearRuns();
+});
+
+test("a long text asks one time for each part; Stop here keeps the best version of the part and the parts after it", async () => {
+  tab();
+  clearRuns();
+  const chances = [0.9, 0.55, 0.8, 0.7, 0.6];
+  const run = () => script({ bodies, scan: (part, round) => (part === 2 ? 0.1 : chances[round - 1]) });
+  const a = run();
+  startRun({ original: long, stepFn: a.fn });
+  const asked: number[] = [];
+  let s = await settled();
+  for (; s.asking; s = await settled()) {
+    asked.push(s.part);
+    playRun();
+  }
+  assert.deepEqual([asked, s.outcome, s.results.length], [[0, 1], "max_rounds", 3]);
+  const b = run();
+  startRun({ original: long, stepFn: b.fn });
+  await settled();
+  playRun();
+  await settled();
+  stopHere();
+  s = getRun()!;
+  assert.deepEqual([s.status, s.outcome, s.part, s.cursor], ["stopped", "stopped", 1, s.versions.length - 1]);
+  assert.equal(s.versions.at(-1)!.label, "Part 2 · best version (round 2)");
+  assert.equal(splitForHumanizer(s.versions.at(-1)!.text)![2].body, bodies[2]);
+  assert.equal(shape(s.versions.at(-1)!.text), long);
+  assert.ok(b.requests.every((r) => r.part < 2));
   clearRuns();
 });
