@@ -8,7 +8,7 @@
 //       scan (costs the person nothing)
 //       class == "human": review (Claude). No change: the run ends. A repair: scan again, and stop when class == "human"
 //       after round 3: ask the person "Go on?" (rounds 4 to 10 run only after "Go on")
-//   no round is left, or "Check the meaning, then stop": review the best version one time; after a repair, scan it again
+//   no round is left, or "Check meaning and stop": review the best version one time; after a repair, scan it again
 //
 // A run that ends gives a version with both checks. Every other version says that its meaning is not checked, also the
 // best version after "Stop now", which ends the run at the question with nothing more to pay.
@@ -162,7 +162,7 @@ export interface HumanizerRun {
   /** the meaning check of the current text of the part, and the problems that it left. Missing: not checked. */
   meaning?: Meaning;
   lost?: string[];
-  /** The last review of the part runs: no round is left, or the person pressed "Check the meaning, then stop". */
+  /** The last review of the part runs: no round is left, or the person pressed "Check meaning and stop". */
   last?: "rounds" | "stop";
   /** The AI check comes before the review. Missing: a run of an older version (humanizer-kept.ts changes it). */
   checkFirst?: boolean;
@@ -594,7 +594,7 @@ export function playRun() {
   void loop(s.id);
 }
 
-/** "Check the meaning, then stop" after ASK_ROUND rounds: the run ends as after the last round, with the last review of
+/** "Check meaning and stop" after ASK_ROUND rounds: the run ends as after the last round, with the last review of
  *  the best version. */
 export function stopHere() {
   const s = state;

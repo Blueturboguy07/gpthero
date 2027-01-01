@@ -392,7 +392,7 @@ function GoOn({ run }: { run: HumanizerRun }) {
   const pays = hosted ? "uses credit" : "";
   const checked = !!run.best?.meaning;
   const answer = (id: string, label: string, cost: string, onClick: () => void, variant: "dark" | "white") => (
-    <Button data-testid={id} variant={variant} size="md" className="w-full justify-between" onClick={onClick}>
+    <Button data-testid={id} variant={variant} size="md" className="w-full" onClick={onClick}>
       {label} {cost ? <span className="text-[12px] font-normal">{cost}</span> : null}
     </Button>
   );
@@ -408,7 +408,7 @@ function GoOn({ run }: { run: HumanizerRun }) {
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {answer("humanize-go-on", "Go on", pays, playRun, "dark")}
-        {checked ? null : answer("humanize-stop-here", "Check the meaning, then stop", pays, stopHere, "white")}
+        {checked ? null : answer("humanize-stop-here", "Check meaning and stop", pays, stopHere, "white")}
         {answer("humanize-stop-now", "Stop now", hosted ? "free" : "", stopNow, "white")}
       </div>
     </div>

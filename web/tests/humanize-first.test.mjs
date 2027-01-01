@@ -173,11 +173,11 @@ test("the question after round 3: each button says if it uses credit, and the en
   const asked = await settled();
   assert.match(asked, /still reads as AI after 3 rounds\. Go on\? Up to 7 more rounds can run/);
   // The local version pays nothing, so its buttons name no credit.
-  assert.deepEqual(answers(), ["Go on", "Check the meaning, then stop", "Stop now"]);
+  assert.deepEqual(answers(), ["Go on", "Check meaning and stop", "Stop now"]);
   const publik = await import("../lib/publik/client.ts");
   publik.initPublik(true, "");
   assert.match(await settled(), /Then Claude checks the meaning\. This check uses more credit than a round\./);
-  assert.deepEqual(answers(), ["Go on uses credit", "Check the meaning, then stop uses credit", "Stop now free"]);
+  assert.deepEqual(answers(), ["Go on uses credit", "Check meaning and stop uses credit", "Stop now free"]);
   publik.initPublik(false, "");
   run.stopHere();
   assert.match(await settled(), /Check the meaning: Claude still found a problem\./);
