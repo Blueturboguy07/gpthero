@@ -28,6 +28,16 @@ def test_parts_keep_whole_paragraphs():
     assert "\n\n".join(parts) == long.strip()
 
 
+def test_swedish_and_finnish_quotes():
+    # The same mark ” opens and closes a quotation.
+    for text, n in (("Han gick hem. ”Jag är trött”, sa han. ”Kom nu!” ropade hon. ”Åh nej”, sa han. Sedan gick de.", 5),
+                    ("Hon sa: ”Det är sent.” ”Ja”, sa han. Det var ”bra” i går. Ord som t.ex. ”bra” finns.", 4),
+                    ("Hän lähti. ”Olen väsynyt”, hän sanoi. ”Äiti tulee”, sanoi poika.", 3),
+                    ("She left. “I am tired,” he said. “Go.” Then he slept. He said “no.” ’Tis so.", 5)):
+        parts = hz_core.split_sentences(text)
+        assert "".join(parts) == text and len(parts) == n, parts
+
+
 def test_content_guard():
     assert hz_core.keeps_content(TEXT, TEXT.replace("approved", "passed"))
     assert not hz_core.keeps_content(TEXT, "Too short.")
