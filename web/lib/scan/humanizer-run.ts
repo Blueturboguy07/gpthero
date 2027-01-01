@@ -1,6 +1,6 @@
 "use client";
 
-// The live humanizer run (docs/humanizer-steps.md). The client runs the schedule, one engine step per request:
+// The live humanizer run. The client runs the schedule, one engine step per request:
 //
 //   for round = 1..10:
 //       if round == 1: styles

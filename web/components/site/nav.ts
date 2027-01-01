@@ -9,6 +9,7 @@ export const REPO_URL = "https://github.com/Blueturboguy07/gpthero";
 export const BUG_REPORT_URL = "https://publikhq.com/report?app=gpthero";
 
 export const TOP_LINKS = [
+  { label: "Humanizer", href: "/humanizer" },
   { label: "The repo", href: REPO_URL },
   { label: "The creator", href: PUBLIK_URL },
 ];

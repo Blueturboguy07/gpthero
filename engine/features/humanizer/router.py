@@ -102,7 +102,7 @@ class StepRequest(BaseModel):
 
 @router.post("/step")
 async def step(req: StepRequest):
-    """One step of the live humanizer (docs/humanizer-steps.md): styles, sweep, review (Claude) or scan."""
+    """One step of the live humanizer (the schedule is in web/lib/scan/humanizer-run.ts): styles, sweep, review (Claude) or scan."""
     from litmus_engine.detect import DetectError
 
     validate(req.text)
