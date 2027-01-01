@@ -10,6 +10,7 @@ import { scanBack, useScan } from "@/lib/scan/store";
 import type { DocClass } from "@/lib/scan/types";
 import { CostLine, useCostLine } from "./cost-line";
 import { HumanizePanel, REPLACE_LINE } from "./humanize-panel";
+import { beforeLosingWords } from "./typed-words";
 
 export interface HumanizeTarget {
   text: string;
@@ -62,7 +63,7 @@ function usePulse() {
 
 /**
  * "Humanize this text": shown right below the AI rating. It glows when the result is AI or mixed.
- * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
+ * The button starts a live humanizer run (lib/scan/humanizer-run.ts): one engine step
  * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
  * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
  * `scanId` links that new scan to the one it came from, and "Back to the versions" goes there. After Close, the
@@ -75,10 +76,25 @@ export function HumanizeButton(props: HumanizeTarget) {
   const parts = useMemo(() => humanizerParts(props.text), [props.text]);
   const mine = run && sameText(run.original, props.text) ? run : null;
   const cost = useCostLine(props.text, !mine || !!mine.closed || mine.status === "done" || mine.status === "stopped");
+  // This text came from "Scan this version": its versions are at the scan before it.
+  const back = scan?.id === props.scanId && !!scan?.back && hasRun(scan.back.text);
+  const goBack = (label: string, className?: string) => (
+    <Button data-testid="humanize-back" variant="white" size="lg" className={className} onClick={() => beforeLosingWords(scanBack)}>
+      {label}
+    </Button>
+  );
   if (mine) {
-    if (mine.closed) return <KeptVersions run={mine} target={props} cost={cost} />;
-    // The open panel works on the scanned text, also when the text was edited before.
-    return <HumanizePanel run={mine} cost={cost} onNew={() => startHumanize({ ...props, edited: false })} />;
+    return (
+      <div className="min-w-0">
+        {mine.closed ? (
+          <KeptVersions run={mine} target={props} cost={cost} />
+        ) : (
+          // The open panel works on the scanned text, also when the text was edited before.
+          <HumanizePanel run={mine} cost={cost} onNew={() => startHumanize({ ...props, edited: false })} />
+        )}
+        {back && mine.status !== "running" ? goBack("Back to the earlier versions", "mt-3") : null}
+      </div>
+    );
   }
 
   if (parts === null) {
@@ -91,9 +107,6 @@ export function HumanizeButton(props: HumanizeTarget) {
       </p>
     );
   }
-
-  // This text came from "Scan this version": its versions are at the scan before it.
-  const back = scan?.id === props.scanId && !!scan?.back && hasRun(scan.back.text);
 
   return (
     <div>
@@ -112,11 +125,7 @@ export function HumanizeButton(props: HumanizeTarget) {
           <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
           Humanize this text
         </button>
-        {back ? (
-          <Button data-testid="humanize-back" variant="white" size="lg" onClick={scanBack}>
-            Back to the versions
-          </Button>
-        ) : null}
+        {back ? goBack("Back to the versions") : null}
       </div>
       {needsRescan(props) ? <RescanFirst /> : null}
       {parts > 1 ? (
