@@ -205,9 +205,10 @@ export function ScannerCard({
             setMode(k as ScanKind);
             setError(null);
           }}
+          // While the button works, the other tab is off: it cannot change what the press started.
           items={[
-            { key: "ai", label: "AI Detector", icon: <DetectorRingIcon /> },
-            { key: "humanizer", label: "Humanizer", icon: <SourceSpiralIcon /> },
+            { key: "ai", label: "AI Detector", icon: <DetectorRingIcon />, disabled: busy && mode !== "ai" },
+            { key: "humanizer", label: "Humanizer", icon: <SourceSpiralIcon />, disabled: busy && mode !== "humanizer" },
           ]}
         />
 
@@ -318,9 +319,9 @@ export function ScannerCard({
               </span>
             </div>
             {/* The message gets its own line where it does not fit next to the buttons. */}
-            <div className="flex flex-1 items-center gap-3 max-sm:flex-row-reverse max-sm:flex-wrap max-sm:justify-end xl:flex-wrap xl:justify-end">
+            <div className="flex flex-1 items-center gap-3 max-sm:flex-row-reverse max-md:flex-wrap max-md:justify-end xl:flex-wrap xl:justify-end">
               {error ? (
-                <p role="alert" className="flex-1 text-body-sm font-semibold text-red-500 max-sm:basis-full xl:basis-full xl:text-right">
+                <p role="alert" className="flex-1 text-body-sm font-semibold text-red-500 max-md:basis-full sm:max-md:text-right xl:basis-full xl:text-right">
                   {error}
                 </p>
               ) : (
