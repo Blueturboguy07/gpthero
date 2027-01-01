@@ -1,11 +1,13 @@
 """Humanizer core without an LLM and without the model: the text pieces, the content guard and the search loop."""
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "features" / "humanizer"))
 import hz_core  # noqa: E402
+import pytest  # noqa: E402
 
 TEXT = ("The city council approved the new budget on Tuesday. It adds 12 buses to the fleet and repairs 3 bridges. "
         "Critics said the plan costs too much. \"We need the buses,\" the mayor said. Work starts in March 2025.\n\n"
@@ -295,13 +297,91 @@ def test_a_sweep_that_publik_refused_is_busy_and_not_no_better_sentences(monkeyp
     assert hz_core.run_step(text, text, "sweep")["changed"] is False
 
 
-def test_a_long_text_in_another_script_does_not_start_again(monkeypatch):
-    # Points need Latin letters or digits in the quote, so this text has none: the empty list must stay known.
-    text = "Город утвердил новый бюджет во вторник, и 3 моста получат ремонт. " * 700
+def test_a_text_with_no_usable_point_does_not_start_again(monkeypatch):
+    # No quote is in the text, so it has no points: the empty list must stay known.
+    text = "The city approved a new budget on Tuesday, and 3 bridges get repairs. " * 700
     calls = []
-    monkeypatch.setattr(hz_core, "chat", lambda m, **k: calls.append(1) or _J({"points": [{"point": "x", "quote": "Город утвердил"}]}))
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: calls.append(1) or _J({"points": [{"point": "x", "quote": "not in the text"}]}))
     review = {}
     for _ in range(4):
         a = hz_core.run_step(text, text, "review", 1, None, json.loads(json.dumps(review)))
         review = a["review"]
     assert len(calls) == 1 and not a.get("partial")
+
+
+# ---------------------------------------------------------------- quotation marks and other scripts (Dec 31, 2026)
+@pytest.mark.parametrize("text", [
+    "“We need the buses.” |The mayor left. |“Really?” |She nodded.",
+    "\"We need the buses.\" |The mayor left. |(It was late.) |\"Go home.\")  |He did.",
+    "He said: ‘Stop.’ |‘Why?’ |Nobody knew. |(“Ask her.”) |So he did.",
+    "“Well…” |He stopped. |“That is “all.”” |Then he left.",
+    "Er rief: „Halt!“ |„Warum?“ |Über uns war Licht. |‚Gut.‘ |Dann ging er.",
+    "»Halt!« |»Warum?« |Er ging. |»Gut.« |Dann war Ruhe.",
+    "« Bonjour. » |« Ça va ? » |Écoutez-moi. |Il part. |« Oui. » |Elle reste.",
+    "«Hola.» |“¿Qué tal?” |Él se fue. |«Bien.» |¿Y ella?",
+    "“We need the buses,” the mayor said. |He said “yes”. |The “new” plan (see p. 3) works.",
+])
+def test_a_sentence_ends_before_its_closing_quote(text):
+    want = text.split("|")
+    assert hz_core.split_sentences("".join(want)) == want
+
+
+def test_a_text_without_quotes_has_the_same_pieces_as_before():
+    import random
+    old, r = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z\"'(\[])"), random.Random(7)
+    bits = ["The plan works", "it's late", "Écoute", "Über uns", "3 buses", "¿Qué", "see e.g. Smith", "J. Smith", "www.a.com", "one, two", "Wait", "ça va"]
+    ends = [". ", "! ", "? ", "... ", "… ", ".\n", ".\n\n", ", ", " - ", ": ", ".", "\u00a0! ", "\n1. "]
+    for _ in range(50):
+        text = "".join(r.choice(bits) + r.choice(ends) for _ in range(40))
+        cuts = [0, *(m.end() for m in old.finditer(text)), len(text)]
+        assert hz_core.split_sentences(text) == [text[a:b] for a, b in zip(cuts, cuts[1:]) if text[a:b]]
+
+
+def test_a_rewritten_quotation_keeps_its_marks(monkeypatch):
+    sents = ["“We need the buses.” ", "\"We need them now,\" he said. ", "He needs the buses now. "]
+    answers = ["\"We want the buses.\"", "\"We want them now,\" he said.", "\"He wants the buses now.\""]
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: _J({"items": [{"n": i + 1, "rewrites": [a]} for i, a in enumerate(answers)]}))
+    assert hz_core.alternatives("", sents) == [[answers[0]], [answers[1]], ["He wants the buses now."]]
+
+
+SCRIPTS = {
+    "Russian": ["Город утвердил новый бюджет во вторник.", "Мэр обещал отремонтировать мосты в г. Туле до зимы.", "Критики говорят, что план слишком дорогой."],
+    "Ukrainian": ["Місто затвердило новий бюджет.", "Мер обіцяв полагодити п'ять мостів до зими.", "Критики кажуть, що план дорогий."],
+    "Chinese": ["市议会在星期二批准了新的预算。", "市长答应在冬天以前修好旧桥。", "批评者说：“这个计划太贵了。”"],
+    "Japanese": ["市議会は火曜日に新しい予算を承認した。", "市長は冬までにiPhoneで橋を直すと約束した。", "批判する人は「高すぎる」と言う。"],
+    "Arabic": ["وافق مجلس المدينة على الميزانية الجديدة.", "وعد رئيس البلدية بإصلاح الجسور القديمة.", "يقول النقاد إن الخطة مكلفة جدا."],
+    "Hindi": ["नगर परिषद ने मंगलवार को नया बजट मंज़ूर किया।", "महापौर ने पुराने पुल ठीक करने का वादा किया।", "आलोचक कहते हैं कि योजना बहुत महँगी है।"],
+    "Greek": ["Το συμβούλιο ενέκρινε τον νέο προϋπολογισμό.", "Ο δήμαρχος υποσχέθηκε να επισκευάσει τις γέφυρες.", "Οι επικριτές λένε ότι το σχέδιο είναι ακριβό."],
+}
+
+
+@pytest.mark.parametrize("name", SCRIPTS)
+def test_the_meaning_check_works_in_every_script(monkeypatch, name):
+    sents, sep = SCRIPTS[name], "" if name in ("Chinese", "Japanese") else " "
+    tail = " The mayor will show the plan to the city in the old hall next week, and everybody can ask him a question there." * 2
+    original, rewrite, asked = sep.join(sents) + tail, sep.join([sents[0], sents[2]]) + tail, []
+
+    def fake(messages, **k):
+        system, user = messages[0]["content"], messages[1]["content"]
+        if system.startswith("You list"):
+            quotes = [*(s[1:-2] for s in sents), sents[0][:6] + "x" + sents[0][6:-1]]  # the last quote is not in the text
+            return _J({"points": [{"point": "p", "quote": q} for q in quotes]})
+        asked.append(user)
+        if system.startswith("You comp"):
+            assert "English" not in system
+            gone = sents[1] not in user.split("REWRITE:")[1]
+            return _J({"points": [{"n": 2, "verdict": "missing" if gone else "kept"}], "unclear": []})
+        return _J(content=f"<text>\n{original}\n</text>")
+
+    monkeypatch.setattr(hz_core, "chat", fake)
+    r = hz_core.review_meaning(original, rewrite)
+    assert (r["total"], r["kept"], r["found"], r["text"]) == (3, 3, 1, original)
+    points = asked[0].split("\n\nREWRITE:")[0]
+    assert [points.count(s[1:-2]) for s in sents] == [1, 1, 1]  # each point carries its own sentence, not the whole text
+
+
+def test_a_latin_text_is_looked_up_as_before():
+    old = lambda t: " ".join(re.findall(r"[a-z0-9']+", t.lower().replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')))
+    for t in (TEXT, "L’été à Besançon: «Ça coûte 3,50 €»", "Cafe\u0301 u\u0308ber Straße, İzmir, ¿Él? Điều ước", "I ❤️ it, 1️⃣ ﬁrst ² ½ x₂ ™ → “ok”", "𝐁ig ｗide 10 Å ˢᵗ"):
+        assert hz_core._norm(t) == old(t)
+        assert not hz_core._other_script(t)

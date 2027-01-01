@@ -17,6 +17,7 @@ import hashlib
 import os
 import re
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, wait
 
 from llm_provider import LLMError, chat, served_model
@@ -54,12 +55,13 @@ _PRE = re.compile(r"^\s*(sure|certainly|of course|okay|ok|here(?:'s| is| are)|re
 _NUM = re.compile(r"\d[\d,.]*")
 
 
-def clean(t: str) -> str:
+def clean(t: str, quoted: bool = False) -> str:
+    """The answer of the model without its wrapping. `quoted`: a quotation mark at the start or the end belongs to the text."""
     t = (t or "").replace("\r\n", "\n").strip()
     t = re.sub(r"^```[a-z]*\n|\n```\s*$", "", t)
     t = _PRE.sub("", t, count=1)
     t = re.sub(r"\*\*(.+?)\*\*", r"\1", t, flags=re.S)
-    return t.strip().strip('"').strip()
+    return t.strip() if quoted else t.strip().strip('"').strip()
 
 
 def words(t: str) -> int:
@@ -245,7 +247,14 @@ ALT_SYSTEM = (
     "one that changes the order of the ideas. Use common words. No em dashes. Do not merge or drop sentences. "
     'Reply with JSON only: {{"items": [{{"n": 1, "rewrites": ["...", "..."]}}, ...]}}'
 )
-_SENT = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z\"'(\[])")
+# A closing mark belongs to the sentence before it: "straight", “English”, „deutsch“, »deutsch«, «español», « français » (with
+# its space), and brackets. After a closing mark the next sentence can also start with a letter like É or Ü, or with ¿ or ¡.
+_CLOSE = "\"')\\]\u201d\u2019\u201c\u2018\u00bb\u00ab\u203a\u2039"
+_OPEN = "\"'(\\[\u201c\u2018\u201e\u201a\u00ab\u2039"
+_CLOSERS = rf"(?:[{_CLOSE}]|[ \u00a0\u202f][\u00bb\u203a](?=\s))"
+_START = rf"[A-Z{_OPEN}]|[\u00bb\u203a](?=\S)"
+_SENT = re.compile(rf"(?<=[.!?])\s+(?={_START})|(?<=[.!?\u2026]){_CLOSERS}+\s+(?={_START}|[\u00c0-\u00d6\u00d8-\u00de\u0152\u00a1\u00bf])")
+_QUOTES = tuple("\"\u201c\u201d\u201e\u2018\u2019\u201a\u00ab\u00bb\u2039\u203a")
 
 
 def split_sentences(text: str) -> list[str]:
@@ -268,7 +277,8 @@ def alternatives(text: str, sents: list[str], n: int = ALTS) -> list[list[str]]:
         k = it.get("n") if isinstance(it, dict) else None
         if isinstance(k, int) and 1 <= k <= len(sents):
             src = sents[k - 1]
-            alts = [clean(a) for a in it.get("rewrites", []) if isinstance(a, str)]
+            quoted = src.strip()[:1] in _QUOTES or src.strip()[-1:] in _QUOTES
+            alts = [clean(a, quoted) for a in it.get("rewrites", []) if isinstance(a, str)]
             out[k - 1] = [a for a in alts if a and a != src.strip() and 0.4 * words(src) <= words(a) <= 2.2 * words(src)][:n]
     return out
 
@@ -549,10 +559,33 @@ _ORDINAL = re.compile(r"\d+(?:st|nd|rd|th)\b", re.I)
 _NUM_WORDS = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split()
 
 
+def _other_script(t: str) -> bool:
+    """True when the text has a letter, a vowel sign or a digit of a script that is not Latin."""
+    return any(_LETTERS[ord(c)] != 32 for c in set(t) if c > "\u036f")
+
+
+class _Letters(dict):
+    """For str.translate: what stays of a quote that is looked up in a text. Latin: a-z, 0-9 and the apostrophe. Every other
+    script: its letters, vowel signs and digits. All the rest is a space."""
+
+    def __missing__(self, c: int) -> int:
+        ch = chr(c)
+        keep = ch in "abcdefghijklmnopqrstuvwxyz0123456789'" or (
+            c > 0x36F and unicodedata.category(ch) in ("Lu", "Ll", "Lt", "Lm", "Lo", "Mn", "Mc", "Nd")
+            and not re.search("LATIN|MODIFIER|COMBINING|VARIATION|MATHEMATICAL", unicodedata.name(ch, "LATIN")))
+        self[c] = c if keep else 32
+        return self[c]
+
+
+_LETTERS = _Letters()
+
+
 def _norm(t: str) -> str:
     """Lower case, straight quotes, words only: the form in which a quote is looked up in a text."""
-    t = t.lower().replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
-    return " ".join(re.findall(r"[a-z0-9']+", t))
+    t = t.lower().replace("\u2019", "'").replace("\u2018", "'")
+    if _other_script(t):
+        t = unicodedata.normalize("NFC", t)
+    return " ".join(t.translate(_LETTERS).split())
 
 
 def _found(quote: str, text: str) -> bool:
@@ -581,9 +614,18 @@ def _judge(messages: list[dict], schema: dict, num_predict: int):
                 raise
 
 
+# Thai, Lao, Burmese, Khmer, Japanese and Chinese have no spaces between words.
+_NO_SPACES = re.compile("[\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff\U00020000-\U0003ffff]")
+
+
+def _size(t: str) -> int:
+    """The number of words. In a script without spaces, two characters count as one word."""
+    return words(t) + len(_NO_SPACES.findall(t)) // 2
+
+
 def meaning_points(original: str) -> list[dict]:
     """The checklist of the original: [{point, quote}], each quote really in the original. Temperature 0."""
-    cap = max(6, min(40, words(original) // 25))
+    cap = max(6, min(40, _size(original) // 25))
     r = _judge([{"role": "system", "content": POINTS_SYSTEM.format(cap=cap)}, {"role": "user", "content": f"TEXT:\n{original}"}],
                POINTS_SCHEMA, 200 + 60 * cap)
     pts = [p for p in (r.data or {}).get("points", []) if isinstance(p, dict) and isinstance(p.get("point"), str)]
@@ -591,11 +633,31 @@ def meaning_points(original: str) -> list[dict]:
             if p["point"].strip() and _found(p.get("quote") or "", original)][:cap]
 
 
+# The sentence ends that split_sentences does not know: the marks of other scripts, and a sentence that starts in one.
+_END_OTHER = re.compile(rf"(?<=[\u3002\uff01\uff1f\uff61\u0964\u0965\u061f\u06d4\u0589\u1362])[{_CLOSE}\u300d\u300f\uff09\u300b]*\s*"
+                        rf"|(?:(?<=[.!?\u2026]){_CLOSERS}*\s+|\n\s*)(?=[{_OPEN}]*([^\W\d_]))")
+
+
+def _pieces(text: str) -> list[str]:
+    """The sentences of the text, in every script. Without them, one point would carry the whole text to Claude."""
+    out = []
+    for s in split_sentences(text):
+        last = 0
+        for m in _END_OTHER.finditer(s):
+            if m.group(1) and (m.group(1).islower() or not _other_script(m.group(1))):
+                continue
+            out.append(s[last:m.end()]); last = m.end()
+        out.append(s[last:])
+    return out
+
+
 def _context(quote: str, original: str) -> str:
     """The whole sentences of the original that the quote touches (a quote is short; the meaning sits in its sentences)."""
     q = _norm(quote).split()
     heads = {" ".join(q[i:i + 4]) for i in range(0, max(1, len(q) - 3))}
-    hit = [x.strip() for x in split_sentences(original) if any(h and h in _norm(x) for h in heads)]
+    hit = [x.strip() for x in _pieces(original) if any(h and h in _norm(x) for h in heads)]
+    if _other_script(quote) and not _found(quote, " ".join(hit)):
+        return quote  # _pieces cut it, for example after a short form with a dot
     return " ".join(hit) if hit else quote
 
 
@@ -610,7 +672,8 @@ def check_meaning(original: str, text: str, points: list[dict]) -> dict:
     kept = len(points)
     if points:
         listing = "\n".join(f"{k + 1}. {p['point']}\n   ORIGINAL WORDS: {_context(p['quote'], original)}" for k, p in enumerate(points))
-        r = _judge([{"role": "system", "content": CHECK_SYSTEM}, {"role": "user", "content": f"POINTS:\n{listing}\n\nREWRITE:\n{text}"}],
+        system = CHECK_SYSTEM.replace("grammatical English", "grammatical in its language") if _other_script(original) else CHECK_SYSTEM
+        r = _judge([{"role": "system", "content": system}, {"role": "user", "content": f"POINTS:\n{listing}\n\nREWRITE:\n{text}"}],
                    CHECK_SCHEMA, 300 + 70 * len(points))
         data = r.data or {}
         for v in data.get("points", []):
@@ -644,10 +707,10 @@ def repair_meaning(original: str, text: str, issues: list[dict]) -> str:
                          + " Make the rewrite say what the original says, in the rewrite's own plain words.")
     r = chat([{"role": "system", "content": REPAIR_SYSTEM},
               {"role": "user", "content": f"ORIGINAL:\n{original}\n\nREWRITE:\n{text}\n\nPROBLEMS:\n" + "\n".join(probs)}],
-             model=EDITOR_MODEL, options={"temperature": 0, "num_predict": 300 + int(words(text) * 2.5)}, timeout=120)
+             model=EDITOR_MODEL, options={"temperature": 0, "num_predict": 300 + int(_size(text) * 2.5)}, timeout=120)
     m = _TAG("text").search(r.content or "")
     out = clean(m.group(1)) if m else ""
-    return out if out and 0.8 * words(text) <= words(out) <= 1.3 * words(text) else text
+    return out if out and 0.8 * _size(text) <= _size(out) <= 1.3 * _size(text) else text
 
 
 def new_review(points: list[dict] | None = None) -> dict:
