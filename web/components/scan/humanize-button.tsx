@@ -5,7 +5,8 @@ import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/humanizer-parts";
-import { engineStep, humanize, mockEnabled, mockStep, reopenRun, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
+import { engineStep, hasRun, humanize, mockEnabled, mockStep, reopenRun, sameText, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
+import { scanBack, useScan } from "@/lib/scan/store";
 import type { DocClass } from "@/lib/scan/types";
 import { HumanizePanel, REPLACE_LINE } from "./humanize-panel";
 
@@ -63,13 +64,15 @@ function usePulse() {
  * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
  * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
  * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
- * `scanId` links that new scan to the one it came from. After Close, the versions of this text stay one press away.
+ * `scanId` links that new scan to the one it came from, and "Back to the versions" goes there. After Close, the
+ * versions of this text stay one press away.
  */
 export function HumanizeButton(props: HumanizeTarget) {
   const run = useHumanizerRun();
+  const scan = useScan();
   const pulse = usePulse();
   const parts = useMemo(() => humanizerParts(props.text), [props.text]);
-  if (run && run.original === props.text) {
+  if (run && sameText(run.original, props.text)) {
     if (run.closed) return <KeptVersions run={run} target={props} />;
     // The open panel works on the scanned text, also when the text was edited before.
     return <HumanizePanel run={run} onNew={() => startHumanize({ ...props, edited: false })} />;
@@ -86,22 +89,32 @@ export function HumanizeButton(props: HumanizeTarget) {
     );
   }
 
+  // This text came from "Scan this version": its versions are at the scan before it.
+  const back = scan?.id === props.scanId && !!scan?.back && hasRun(scan.back.text);
+
   return (
     <div>
-      <button
-        type="button"
-        data-testid="humanize-button"
-        disabled={needsRescan(props)}
-        onClick={() => startHumanize(props)}
-        onMouseEnter={pulse.onMouseEnter}
-        className={cn(
-          "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring disabled:pointer-events-none disabled:opacity-40",
-          props.originalScan?.class !== "human" && !needsRescan(props) && pulse.className,
-        )}
-      >
-        <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
-        Humanize this text
-      </button>
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          data-testid="humanize-button"
+          disabled={needsRescan(props)}
+          onClick={() => startHumanize(props)}
+          onMouseEnter={pulse.onMouseEnter}
+          className={cn(
+            "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring disabled:pointer-events-none disabled:opacity-40",
+            props.originalScan?.class !== "human" && !needsRescan(props) && pulse.className,
+          )}
+        >
+          <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
+          Humanize this text
+        </button>
+        {back ? (
+          <Button data-testid="humanize-back" variant="white" size="lg" onClick={scanBack}>
+            Back to the versions
+          </Button>
+        ) : null}
+      </div>
       {needsRescan(props) ? <RescanFirst /> : null}
       {parts > 1 ? (
         <p className="mt-2 text-[13px] leading-5 text-muted" data-testid="humanize-parts-note">

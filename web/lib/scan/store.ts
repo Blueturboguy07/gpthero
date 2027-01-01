@@ -44,6 +44,8 @@ export interface ScanRecord {
   pAsk?: number;
   /** "Humanize" was pressed on the scanner card, and the rewrite did not start yet (takeHumanize) */
   humanize?: boolean;
+  /** "Scan this version": the scan whose rewrite gave this text (scanBack) */
+  back?: ScanRecord;
   /** the answer of the second step of the dialog ("Share this result to improve GPTHero?"), this scan only */
   shared?: "yes" | "no";
 }
@@ -58,12 +60,14 @@ function emit() {
 }
 
 function persist() {
-  try {
-    if (current && current.status !== "running") sessionStorage.setItem(KEY, JSON.stringify(current));
-    if (current && current.status === "running")
-      sessionStorage.setItem(KEY, JSON.stringify({ ...current, result: undefined }));
-  } catch {
-    /* storage full or blocked: keep it in memory only */
+  if (!current) return;
+  const scan = current.status === "running" ? { ...current, result: undefined } : current;
+  for (const s of [scan, { ...scan, back: undefined }]) {
+    try {
+      return sessionStorage.setItem(KEY, JSON.stringify(s));
+    } catch {
+      /* storage full: once more without the way back. Full or blocked: keep it in memory only */
+    }
   }
 }
 
@@ -117,8 +121,11 @@ export async function startScan(opts: {
   answer?: () => SourceAnswer | null;
   /** /scan starts the rewrite when the result is there */
   humanize?: boolean;
+  /** the scan to go back to (scanBack). A re-scan of a version keeps it. */
+  back?: ScanRecord;
 }): Promise<ScanRecord> {
   load();
+  const back = opts.back ?? (opts.parentId && opts.parentId === current?.id ? current.back : undefined);
   controller?.abort();
   controller = new AbortController();
   const signal = controller.signal;
@@ -133,6 +140,7 @@ export async function startScan(opts: {
     startedAt: Date.now(),
     ...(opts.parentId ? { parentId: opts.parentId } : {}),
     ...(opts.humanize ? { humanize: true } : {}),
+    ...(back ? { back } : {}),
   };
   set(base);
   try {
@@ -221,8 +229,20 @@ export function takeHumanize(): ScanRecord | null {
 export function resumeIfNeeded() {
   load();
   if (current && current.status === "running" && !controller) {
-    void startScan({ text: current.text, title: current.title, kind: current.kind, parentId: current.parentId, humanize: current.humanize });
+    void startScan({ text: current.text, title: current.title, kind: current.kind, parentId: current.parentId, humanize: current.humanize, back: current.back });
   }
+}
+
+/** From "Scan this version" back to the scan with the versions. Its result is still here, so nothing runs again. */
+export function scanBack() {
+  load();
+  if (current?.back) set(current.back);
+}
+
+/** Sign-out: the scan before this one goes away with its versions. */
+export function forgetBack() {
+  load();
+  if (current?.back) set({ ...current, back: undefined });
 }
 
 export function useScan(): ScanRecord | null {

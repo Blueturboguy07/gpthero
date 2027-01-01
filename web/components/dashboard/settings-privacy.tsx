@@ -17,6 +17,7 @@ import {
 import { useHosted } from "@/components/publik/publik-provider";
 import { signOut } from "@/lib/publik/client";
 import { clearRuns } from "@/lib/scan/humanizer-run";
+import { forgetBack } from "@/lib/scan/store";
 import { SectionTitle, SettingsCard } from "./settings-shell";
 
 /** "1 scan", "2 scans" */
@@ -55,6 +56,7 @@ function HostedPrivacySettings() {
             onClick={async () => {
               setBusy(true);
               clearRuns(); // the next person must not see these rewrites
+              forgetBack();
               await signOut();
               setBusy(false);
             }}

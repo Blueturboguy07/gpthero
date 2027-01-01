@@ -15,7 +15,7 @@ import { NO_HIGHLIGHT, mayScroll, type FocusScroll } from "@/lib/scan/focus-scro
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
-import { leaveRun, openRun, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { leaveRun, openRun, sameText, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import { changedRanges, changedWordCount } from "@/lib/scan/word-diff";
 import { AiTab, sentenceMarks } from "./ai-tab";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
@@ -47,6 +47,8 @@ export interface ResultViewProps {
    * `opts.withAi` is set by the buttons of the AI tab ("Scan for AI", "Try again"): the scan must include the AI check.
    */
   onRescan?: (text: string, opts?: { withAi?: boolean }) => void;
+  /** "Scan this version" failed (no credit, no connection): back to the versions, which are paid. */
+  onBack?: () => void;
   /** Called on every edit of the document text. */
   onTextChange?: (text: string) => void;
   /** The document pane is an editor: the user types in the scanned text and re-scans (default true). */
@@ -106,6 +108,7 @@ export function ResultView({
   aiExtra,
   initialTab,
   onRescan,
+  onBack,
   onTextChange,
   editable = true,
   documentHeader,
@@ -145,7 +148,7 @@ export function ResultView({
 
   // A humanizer run of this text: the document shows the selected version, read-only, without the old AI highlights.
   const run = useHumanizerRun();
-  const kept = run && run.original === text ? run : null;
+  const kept = run && sameText(run.original, text) ? run : null;
   // Its panel is in the AI tab. Before a person sees that tab (the plagiarism page, a scan without an AI result), the
   // document stays the scanned text: a kept version there would not fit the findings, and nothing could close it.
   const [panelSeen, setPanelSeen] = useState(tab === "ai");
@@ -316,6 +319,11 @@ export function ResultView({
                 Try again
               </Button>
             ) : null}
+            {onBack ? (
+              <Button variant="white" size="sm" className="ml-2 mt-3" onClick={onBack}>
+                Back to the versions
+              </Button>
+            ) : null}
           </div>
         ) : (
           // ctx.focusRange reads marksRef, but only in event handlers, never during render.
@@ -365,7 +373,7 @@ export function ResultView({
             text={text}
             scanId={scanId}
             originalScan={{ ai_probability: result.document.ai_probability, class: result.document.class }}
-            edited={changed}
+            edited={!sameText(current, text)}
             onHumanizeEdited={ctx.onHumanizeEdited}
             onStart={onDockStart}
           />

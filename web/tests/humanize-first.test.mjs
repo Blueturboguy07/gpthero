@@ -66,6 +66,7 @@ test("each result has a way to humanize, also a text that reads as human", () =>
 test("an edited text: no rewrite of the old text starts", () => {
   const off = (ctx, id) => new RegExp(`<button[^>]*data-testid="${id}"[^>]*>`).exec(html(createElement(AiTab, { ctx })))[0].includes("disabled=\"\"");
   const edited = { currentText: "An edited text." };
+  assert.equal(off(context({ currentText: " A made-up text.\n\n" }), "humanize-button"), false, "only spaces around it: the same text");
   const scanned = [];
   const onHumanizeEdited = () => scanned.push(edited.currentText);
   assert.equal(off(context(), "humanize-button"), false);
@@ -133,4 +134,47 @@ test("Humanize on a text with a rewrite: the versions show and nothing runs agai
   run.stopRun();
   run.humanize({ original: "third text", stepFn });
   assert.equal((await settled()).outcome, "human");
+});
+
+test("Scan this version: the way back to the versions costs nothing, also after a reload and a re-scan", async () => {
+  await store.startScan({ text: "the original", title: "first" });
+  const original = store.getScan();
+  const pressed = store.startScan({ text: "a version", kind: "humanizer", parentId: original.id, back: original });
+  const page = await reloaded(); // in the middle of the check
+  page.resumeIfNeeded();
+  await pressed;
+  while (page.getScan().status === "running") await new Promise((r) => setTimeout(r, 1));
+  assert.equal(page.getScan().text, "a version");
+  await page.startScan({ text: "a version, edited", kind: "humanizer", parentId: page.getScan().id });
+  const answer = globalThis.fetch;
+  globalThis.fetch = () => assert.fail("nothing is asked");
+  page.scanBack();
+  globalThis.fetch = answer;
+  assert.deepEqual(page.getScan(), original);
+  assert.deepEqual((await reloaded()).getScan(), JSON.parse(JSON.stringify(original)));
+  await page.startScan({ text: "a version", parentId: original.id, back: original });
+  page.forgetBack(); // sign-out
+  assert.deepEqual([page.getScan().text, sessionStorage.getItem("litmus:current-scan").includes("the original")], ["a version", false]);
+  await page.startScan({ text: "another text" });
+  page.scanBack();
+  assert.equal(page.getScan().text, "another text", "no way back from a new scan");
+});
+
+test("Scan this version fails, for example without credit: the paid versions stay one press away", async () => {
+  const { ResultView } = await import("../components/scan/result-view.tsx");
+  const failed = (props) => html(createElement(ResultView, { text: "a version", result: null, status: "error", onRescan() {}, ...props }));
+  assert.match(failed({ onBack() {} }), /Try again.*Back to the versions/s);
+  assert.doesNotMatch(failed({}), /Back to the versions/);
+});
+
+test("a full storage keeps the scan and drops the way back", async () => {
+  await store.startScan({ text: "x".repeat(400) });
+  const setItem = storage.setItem;
+  storage.setItem = (k, v) => {
+    if (v.length > 1500) throw new Error("QuotaExceededError");
+    setItem(k, v);
+  };
+  await store.startScan({ text: "y".repeat(400), back: store.getScan() });
+  storage.setItem = setItem;
+  assert.equal((await reloaded()).getScan().text, "y".repeat(400));
 });

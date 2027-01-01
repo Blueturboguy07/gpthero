@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
-import { busyWait, clearRuns, closeRun, getRun, leaveRun, openRun, pauseRun, playRun, startRun, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
+import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
 import { EngineError } from "./types";
 import { changedRanges, changedWordCount } from "./word-diff";
 
@@ -455,5 +455,33 @@ test("a rewrite of 60,000 characters that does not fit is not lost: original, ne
   const [back] = loadRuns();
   assert.deepEqual(back?.versions.map((v) => Number(v.text.split("x")[0])), [0, 50, 124]);
   assert.equal(back.cursor, 1);
+  clearRuns();
+});
+
+test("spaces and line breaks around the text: the rewrite that was paid shows, and no new one starts", async () => {
+  tab();
+  clearRuns();
+  const e = engine();
+  humanize({ original: block(120), stepFn: e.fn });
+  await settled();
+  for (const same of [`${block(120)}\n`, `\n\n  ${block(120)} \r\n`, `\u00a0${block(120)}`]) {
+    humanize({ original: same, stepFn: e.fn });
+    assert.equal((await settled()).versions.length, 3);
+    const page = await reloaded();
+    page.openRun(same);
+    assert.equal(page.getRun()?.versions.length, 3, "after a reload");
+  }
+  assert.deepEqual(e.paid, ONCE);
+  // A run that waits goes on; "Start a new rewrite" replaces the kept one; a change inside the text is another text.
+  startRun({ original: `${block(120)} `, stepFn: e.fn });
+  leaveRun(block(120));
+  assert.equal((await settled()).status, "paused");
+  humanize({ original: block(120), stepFn: e.fn });
+  assert.equal((await settled()).outcome, "human");
+  assert.deepEqual(e.paid, [...ONCE, ...ONCE]);
+  assert.equal(JSON.parse(sessionStorage.getItem("litmus:humanizer-runs")!).length, 1);
+  humanize({ original: block(120).replace(" ", "  "), stepFn: e.fn });
+  await settled();
+  assert.equal(e.paid.length, 3 * ONCE.length);
   clearRuns();
 });

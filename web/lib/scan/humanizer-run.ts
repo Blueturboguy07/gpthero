@@ -246,6 +246,12 @@ export function getRun(): HumanizerRun | null {
   return state;
 }
 
+/** Spaces and line breaks before and after a text do not make another text: its rewrite is paid one time. */
+export const sameText = (a: string | undefined, b: string | undefined) => a?.trim() === b?.trim();
+
+/** A rewrite of `original` is kept in this tab. */
+export const hasRun = (original: string) => load().some((r) => sameText(r.original, original));
+
 export function useHumanizerRun(): HumanizerRun | null {
   return useSyncExternalStore(subscribe, getRun, () => null);
 }
@@ -295,7 +301,7 @@ export function startRun(opts: {
     error: null,
     outcome: null,
   };
-  kept = [state, ...load().filter((r) => r.original !== opts.original)].slice(0, MAX_RUNS);
+  kept = [state, ...load().filter((r) => !sameText(r.original, opts.original))].slice(0, MAX_RUNS);
   saveRuns(kept);
   emit();
   void loop(state.id);
@@ -303,8 +309,8 @@ export function startRun(opts: {
 
 /** Show the kept run of `original`, if there is one (a reload, a new scan of the same text, or back from another page). */
 export function openRun(original: string) {
-  if (state?.original === original) return;
-  const run = load().find((r) => r.original === original);
+  if (sameText(state?.original, original)) return;
+  const run = load().find((r) => sameText(r.original, original));
   if (!run) return;
   halt();
   state = run;
@@ -317,7 +323,7 @@ export function openRun(original: string) {
  */
 export function humanize(opts: Parameters<typeof startRun>[0]) {
   openRun(opts.original);
-  if (state?.original !== opts.original || (state.status === "stopped" && state.versions.length === 1)) return startRun(opts);
+  if (!state || !sameText(state.original, opts.original) || (state.status === "stopped" && state.versions.length === 1)) return startRun(opts);
   reopenRun();
   playRun();
 }
@@ -561,7 +567,7 @@ export function reopenRun() {
 
 /** The result view of `original` went away: the request in flight finishes and is recorded, then the run waits. */
 export function leaveRun(original: string) {
-  if (state?.original === original) pauseRun();
+  if (sameText(state?.original, original)) pauseRun();
 }
 
 /** End and forget every run of this tab (sign-out). */

@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { pct } from "@/lib/scan/analysis";
-import { startScan } from "@/lib/scan/store";
+import { getScan, startScan } from "@/lib/scan/store";
 import {
   MAX_ROUNDS,
   QUIET_CODES,
@@ -17,6 +17,7 @@ import {
   playRun,
   redo,
   revertRun,
+  sameText,
   selectVersion,
   stopRun,
   undo,
@@ -162,7 +163,9 @@ export function HumanizePanel({ run, onNew }: { run: HumanizerRun; onNew: () => 
   const scanSelected = () => {
     const text = selected.text;
     const title = text.trim().split(/\s+/).slice(0, 6).join(" ");
-    void startScan({ text, kind: "humanizer", title, parentId: run.scanId });
+    const scan = getScan();
+    const back = scan?.result && sameText(scan.text, run.original) ? scan : undefined;
+    void startScan({ text, kind: "humanizer", title, parentId: run.scanId, back });
     router.push("/scan");
   };
 
