@@ -270,6 +270,31 @@ def test_no_credit_in_a_sweep_is_an_error_and_not_no_better_sentences(monkeypatc
     assert hz_core.run_step(text, text, "sweep")["swaps"] == 1
 
 
+def test_a_sweep_that_publik_refused_is_busy_and_not_no_better_sentences(monkeypatch):
+    # Else the run goes on, and the person pays for a Claude review of a text that no sweep improved.
+    import pytest
+    from llm_provider import LLMError
+    text = " ".join(f"Sentence number {i} is long enough to be rewritten by the model here." for i in range(20))
+    monkeypatch.setattr(hz_core, "quick_score", lambda t: {"score": 1.0, "p": 0.9, "logit": 1.0, "key": 1.0})
+    monkeypatch.setattr(hz_core, "score_many", lambda ts: [hz_core.quick_score(t) for t in ts])
+    monkeypatch.setattr(hz_core.backend, "score_logits", lambda ts: [1.0] * len(ts))
+    seen = []
+    def fake(answers):
+        seen.clear()
+        def chat(messages, **k):
+            seen.append(1)
+            if len(seen) > answers:
+                raise LLMError("llm_unavailable", "busy", 503)
+            return _J({"items": []})
+        monkeypatch.setattr(hz_core, "chat", chat)
+    fake(0)
+    with pytest.raises(LLMError) as e:
+        hz_core.run_step(text, text, "sweep")
+    assert e.value.code == "llm_unavailable"
+    fake(1)  # one call was answered: the sweep ends as before
+    assert hz_core.run_step(text, text, "sweep")["changed"] is False
+
+
 def test_a_long_text_in_another_script_does_not_start_again(monkeypatch):
     # Points need Latin letters or digits in the quote, so this text has none: the empty list must stay known.
     text = "Город утвердил новый бюджет во вторник, и 3 моста получат ремонт. " * 700

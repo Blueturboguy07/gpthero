@@ -87,8 +87,12 @@ def quick_score(text: str) -> dict:
 
 
 def refusal(results) -> LLMError | None:
-    """The first error that only the person can end (no credit, no sign-in): "no better sentences" would be false then."""
-    return next((r for r in results if isinstance(r, LLMError) and r.code in ("insufficient_credit", "sign_in_required")), None)
+    """The error to show, because "no better sentences" would be false: one that only the person can end (no credit, no
+    sign-in), or publik refused every call (busy). The web app waits then and does the same step again."""
+    errors = [r for r in results if isinstance(r, LLMError)]
+    if errors and len(errors) == len(results) and all(e.code == "llm_unavailable" for e in errors):
+        return errors[0]
+    return next((e for e in errors if e.code in ("insufficient_credit", "sign_in_required")), None)
 
 
 def better(a: dict, b: dict) -> bool:
@@ -379,14 +383,16 @@ def sweep_once(text: str, cur: dict | None = None, deadline: float | None = None
         if better(sc, cur) and (i not in best_by or better(sc, best_by[i][1])):
             best_by[i] = (c, sc)
     if not best_by:
-        if refusal(got):
-            raise refusal(got)
-        if deadline is not None and deadline - time.time() < 45:
+        stop = refusal(got)
+        late = deadline is not None and deadline - time.time() < 45
+        if stop and (late or stop.code != "llm_unavailable"):  # busy: the whole-text rewrite can still get through
+            raise stop
+        if late:
             return {"text": text, "changed": False, "swaps": 0, "pushed": False, "after": cur, "passes": passes, "calls": calls}
         try:
             push = rewrite(text, "voice", temperature=1.0); calls += 1
         except Exception as e:
-            if refusal([e]):
+            if refusal([*got, e]):
                 raise
             push = ""
         if push and keeps_content(text, push):
