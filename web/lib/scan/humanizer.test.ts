@@ -492,12 +492,35 @@ test("a rewrite of 60,000 characters that does not fit is not lost: original, ne
   const { saveRuns, loadRuns } = await import("./humanizer-kept");
   startRun({ original: block(120), stepFn: engine().fn });
   const run = await settled();
-  // 4 parts, 5 AI checks each, and the rewrites are 10% longer than the text.
-  const versions = Array.from({ length: 125 }, (_, i) => ({ ...run.versions[1], text: `${i}`.padEnd(66_000, "x"), ai_probability: i % 4 ? undefined : 0.5 }));
+  // 4 parts, 5 AI checks each, and the rewrites are 10% longer than the text. No version shares much with the one before it.
+  const versions = Array.from({ length: 125 }, (_, i) => ({ ...run.versions[1], text: `${i}`.padEnd(66_000, "x") + i, ai_probability: i % 4 ? undefined : 0.5 }));
   saveRuns([{ ...run, original: "x".repeat(60_000), versions, cursor: 50 }]);
   const [back] = loadRuns();
   assert.deepEqual(back?.versions.map((v) => Number(v.text.split("x")[0])), [0, 50, 124]);
   assert.equal(back.cursor, 1);
+  clearRuns();
+});
+
+test("a text of more than 50,000 characters that never passes: all versions with an AI check are there after a reload", async () => {
+  const data = tab();
+  clearRuns();
+  const cut = Array.from({ length: 4 }, (_, i) => block(2400, `${i}é😀.`));
+  const text = cut.join("\n\n");
+  let k = 0;
+  const change = (t: string) => t.replace("alpha", `new${k++}`).replace(/theta(?!.*theta)/, `end${k++}`);
+  startRun({
+    original: text,
+    stepFn: async ({ step, round, text }) =>
+      step === "scan" ? { step, round, text, class: "ai", ai_probability: 0.9 - round / 100 } : step === "review" ? { step, round, text, changed: false } : { step, round, text: change(text), changed: true, ai_probability: 0.5 },
+  });
+  const s = await ended();
+  assert.ok(text.length > 50_000 && s.parts.length === 4 && JSON.stringify(s).length > 5_000_000);
+  const back = (await import("./humanizer-kept")).loadRuns()[0];
+  const checked = (r: HumanizerRun) => r.versions.filter((v) => typeof v.ai_probability === "number").map((v) => v.label + v.text);
+  assert.ok(checked(s).length >= 40);
+  assert.deepEqual(checked(back), checked(s));
+  assert.equal(back.versions[back.cursor].text, s.versions[s.cursor].text);
+  assert.ok(data.get("litmus:humanizer-runs")!.length < 2_000_000);
   clearRuns();
 });
 

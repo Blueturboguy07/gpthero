@@ -22,6 +22,32 @@ function thin(run: HumanizerRun, checked: boolean): HumanizerRun {
   return { ...run, versions: run.versions.filter((_, i) => stay[i]), cursor: stay.slice(0, run.cursor).filter(Boolean).length };
 }
 
+/** In a long text a version repeats nearly all of the version before it. `same`: how many characters it shares with that
+ *  one at the start and at the end. `text` is then only the characters between them. */
+type Packed = Version & { same?: [number, number] };
+
+function pack(run: HumanizerRun): HumanizerRun {
+  const versions = run.versions.map((v, i): Packed => {
+    const before = run.versions[i - 1]?.text ?? "";
+    const most = Math.min(before.length, v.text.length);
+    let start = 0;
+    while (start < most && before[start] === v.text[start]) start++;
+    let end = 0;
+    while (end < most - start && before[before.length - 1 - end] === v.text[v.text.length - 1 - end]) end++;
+    return { ...v, text: v.text.slice(start, v.text.length - end), same: [start, end] };
+  });
+  return { ...run, versions };
+}
+
+function unpack(run: HumanizerRun): HumanizerRun {
+  let before = "";
+  const versions = run.versions.map(({ same, ...v }: Packed) => {
+    before = same ? before.slice(0, same[0]) + v.text + before.slice(before.length - same[1]) : v.text;
+    return { ...v, text: before };
+  });
+  return { ...run, versions };
+}
+
 /** The version with the lowest scanned AI chance (the newest one on a tie). */
 function bestIndex(versions: Version[]): number {
   let best = versions.length - 1;
@@ -65,21 +91,21 @@ function checkFirst(run: HumanizerRun): HumanizerRun {
 export function loadRuns(): HumanizerRun[] {
   try {
     const runs = JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as HumanizerRun[];
-    return runs.filter((r) => typeof r.original === "string" && r.versions[r.cursor] && r.parts.length === r.bodies.length).map(checkFirst);
+    return runs.filter((r) => typeof r.original === "string" && r.versions[r.cursor] && r.parts.length === r.bodies.length).map(unpack).map(checkFirst);
   } catch {
     return [];
   }
 }
 
-/** `runs`: newest first. When they do not fit, the steps between the checks go away first, then the oldest runs, and
- *  last the checked versions of the newest run. */
+/** `runs`: newest first. When they do not fit, they are packed. When that is not enough, the steps between the checks go
+ *  away first, then the oldest runs, and last the checked versions of the newest run. */
 export function saveRuns(runs: HumanizerRun[]) {
   const all = runs.map(atRest);
   const few = all.map((r) => thin(r, true));
-  for (const list of [all, ...few.map((_, i) => few.slice(0, few.length - i)), all.slice(0, 1).map((r) => thin(r, false))]) {
+  for (const [i, list] of [all, all, ...few.map((_, k) => few.slice(0, few.length - k)), all.slice(0, 1).map((r) => thin(r, false))].entries()) {
     if (!list.length) break;
     try {
-      const raw = JSON.stringify(list);
+      const raw = JSON.stringify(i ? list.map(pack) : list);
       if (raw.length <= MAX_CHARS) return sessionStorage.setItem(KEY, raw);
     } catch {
       /* storage full or blocked */
