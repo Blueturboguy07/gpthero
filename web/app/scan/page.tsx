@@ -11,7 +11,8 @@ import { Wordmark } from "@/components/site/wordmark";
 import { buttonClass } from "@/components/ui/button";
 import { WhoWroteDialog } from "@/components/scan/who-wrote-dialog";
 import { afterAnswer, detectorOf, labelPrefs, shareLabel } from "@/lib/scan/labels";
-import { answerScan, clearAnswer, dialogStep, getScan, markShared, resumeIfNeeded, startScan, takeHumanize, useScan } from "@/lib/scan/store";
+import { hasRun } from "@/lib/scan/humanizer-run";
+import { answerScan, clearAnswer, dialogStep, getScan, markShared, resumeIfNeeded, scanBack, startScan, takeHumanize, useScan } from "@/lib/scan/store";
 
 /** The dialog "Who wrote this text?" opens this long after the result shows; the dock slides down after it. */
 const REVEAL_MS = 2500;
@@ -79,6 +80,7 @@ export default function ScanPage() {
           // "Try again" after a failed scan still starts the rewrite when "Humanize" was pressed.
           onRescan={(text, o) => void startScan({ text, kind: o?.withAi && !scan.humanize ? "ai" : scan.kind, title: scan.title, parentId: scan.id, humanize: scan.humanize })}
           onHumanize={(text) => void startScan({ text, kind: "humanizer", title: scan.title, parentId: scan.id, humanize: true })}
+          onBack={scan.back && hasRun(scan.back.text) ? scanBack : undefined}
           scanId={scan.result ? scan.id : undefined}
           sourceAnswer={scan.answer}
           onAnswerUndone={() => clearAnswer(scan.id)}

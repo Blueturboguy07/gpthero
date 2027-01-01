@@ -47,6 +47,8 @@ export interface ResultViewProps {
    * `opts.withAi` is set by the buttons of the AI tab ("Scan for AI", "Try again"): the scan must include the AI check.
    */
   onRescan?: (text: string, opts?: { withAi?: boolean }) => void;
+  /** "Scan this version" failed (no credit, no connection): back to the versions, which are paid. */
+  onBack?: () => void;
   /** Called on every edit of the document text. */
   onTextChange?: (text: string) => void;
   /** The document pane is an editor: the user types in the scanned text and re-scans (default true). */
@@ -106,6 +108,7 @@ export function ResultView({
   aiExtra,
   initialTab,
   onRescan,
+  onBack,
   onTextChange,
   editable = true,
   documentHeader,
@@ -314,6 +317,11 @@ export function ResultView({
             {onRescan ? (
               <Button variant="dark" size="sm" className="mt-3" onClick={() => onRescan(current, { withAi: true })}>
                 Try again
+              </Button>
+            ) : null}
+            {onBack ? (
+              <Button variant="white" size="sm" className="ml-2 mt-3" onClick={onBack}>
+                Back to the versions
               </Button>
             ) : null}
           </div>

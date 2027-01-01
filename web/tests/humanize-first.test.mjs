@@ -160,6 +160,13 @@ test("Scan this version: the way back to the versions costs nothing, also after 
   assert.equal(page.getScan().text, "another text", "no way back from a new scan");
 });
 
+test("Scan this version fails, for example without credit: the paid versions stay one press away", async () => {
+  const { ResultView } = await import("../components/scan/result-view.tsx");
+  const failed = (props) => html(createElement(ResultView, { text: "a version", result: null, status: "error", onRescan() {}, ...props }));
+  assert.match(failed({ onBack() {} }), /Try again.*Back to the versions/s);
+  assert.doesNotMatch(failed({}), /Back to the versions/);
+});
+
 test("a full storage keeps the scan and drops the way back", async () => {
   await store.startScan({ text: "x".repeat(400) });
   const setItem = storage.setItem;
