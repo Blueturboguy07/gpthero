@@ -96,7 +96,7 @@ export function HumanizeButton(props: HumanizeTarget) {
         onMouseEnter={pulse.onMouseEnter}
         className={cn(
           "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring disabled:pointer-events-none disabled:opacity-40",
-          props.originalScan?.class !== "human" && pulse.className,
+          props.originalScan?.class !== "human" && !needsRescan(props) && pulse.className,
         )}
       >
         <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
@@ -131,7 +131,7 @@ function KeptVersions({ run, target }: { run: HumanizerRun; target: HumanizeTarg
         <Button data-testid="humanize-show-kept" variant="dark" size="md" onClick={reopenRun}>
           Show the versions
         </Button>
-        <Button data-testid="humanize-new" variant="white" size="md" disabled={needsRescan(target)} onClick={() => startHumanize(target)}>
+        <Button data-testid="humanize-new" variant="white" size="md" className="disabled:opacity-40" disabled={needsRescan(target)} onClick={() => startHumanize(target)}>
           Start a new rewrite
         </Button>
       </div>
