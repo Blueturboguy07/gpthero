@@ -20,7 +20,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from llm_provider import LLMError, chat, served_model
+from llm_provider import REFUSALS, LLMError, chat, served_model
 
 from litmus_engine import combiner
 from litmus_engine import model as backend
@@ -89,12 +89,12 @@ def quick_score(text: str) -> dict:
 
 
 def refusal(results) -> LLMError | None:
-    """The error to show, because "no better sentences" would be false: one that only the person can end (no credit, no
-    sign-in), or publik refused every call (busy). The web app waits then and does the same step again."""
+    """The error to show, because "no better sentences" would be false: one that a new try does not end (no credit, no
+    sign-in, the daily limit), or publik refused every call (busy: the web app waits and does the same step again)."""
     errors = [r for r in results if isinstance(r, LLMError)]
     if errors and len(errors) == len(results) and all(e.code == "llm_unavailable" for e in errors):
         return errors[0]
-    return next((e for e in errors if e.code in ("insufficient_credit", "sign_in_required")), None)
+    return next((e for e in errors if e.code in REFUSALS), None)
 
 
 def better(a: dict, b: dict) -> bool:
@@ -639,8 +639,8 @@ def _judge(messages: list[dict], schema: dict, num_predict: int):
     for k in (0, 1):
         try:
             return chat(messages, model=JUDGE_MODEL, json_schema=schema, options={"temperature": 0, "num_predict": num_predict}, timeout=90)
-        except Exception:
-            if k:
+        except Exception as e:
+            if k or getattr(e, "code", None) in REFUSALS:
                 raise
 
 

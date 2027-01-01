@@ -214,8 +214,8 @@ export const engineStep: StepFn = async (req, signal) => {
   }
 };
 
-/** Errors that the publik layer already reports with its own notice (sign-in frame, "Get a plan"). */
-export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable", "publik_busy"];
+/** Errors that are no fault of a step: the publik layer shows its own notice (sign-in frame, "Get a plan"), or the person waits. */
+export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable", "publik_busy", "daily_cap_reached"];
 
 /** publik (or the model behind it) is busy for some minutes: the run waits and tries the same step again by itself.
  *  In the local version, llm_unavailable means that Ollama is not running: the person must see that at once. */

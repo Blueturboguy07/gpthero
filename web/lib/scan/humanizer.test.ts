@@ -1,6 +1,7 @@
 // Tests of the humanizer split and schedule. Run in web/:  npx tsx --test lib/scan/humanizer.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { dailyLimitMessage } from "./engine";
 import { costLine, runUse } from "./humanizer-cost";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
 import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopHere, stopNow, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
@@ -241,6 +242,32 @@ test("publik stays busy: after the last try the run stops with the busy message,
   playRun();
   s = await settled();
   assert.equal(s.status, "done");
+  clearRuns();
+});
+
+test("the daily limit of publik: the run stops at once and says when it starts again, and Try again goes on", async () => {
+  busyWait.ms = 1;
+  let tries = 0;
+  startRun({
+    original: block(120),
+    stepFn: async (req) => {
+      if (++tries === 1) throw new EngineError(429, "daily_cap_reached", "You reached the daily limit of publik. It starts again at midnight UTC.");
+      return { step: req.step, round: req.round, text: req.text, changed: false, class: "human", ai_probability: 0.1 };
+    },
+  });
+  let s = await settled();
+  assert.deepEqual([s.status, s.error?.code, tries], ["error", "daily_cap_reached", 1]);
+  assert.equal(s.error?.message, dailyLimitMessage());
+  playRun();
+  s = await settled();
+  assert.equal(s.status, "done");
+  const zone = process.env.TZ;
+  const at = (tz: string, now: string) => ((process.env.TZ = tz), dailyLimitMessage(new Date(now)).replace(/\s/g, " "));
+  assert.match(at("America/Los_Angeles", "2027-01-01T20:00:00Z"), /again on Friday at 0?4:00 PM\.$/);
+  assert.match(at("America/Los_Angeles", "2027-01-02T01:00:00Z"), /again on Saturday at 0?4:00 PM\.$/);
+  assert.match(at("Asia/Kolkata", "2027-01-01T04:00:00Z"), /again on Saturday at 0?5:30 AM\.$/);
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
   clearRuns();
 });
 

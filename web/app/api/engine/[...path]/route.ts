@@ -12,6 +12,7 @@
 //   anything else      goes to the engine with the engine key and `x-publik-key: <the person's key>`, so that the
 //                      engine pays its LLM calls with that person's balance.
 //   A block by the attack protection in front of publik becomes 503 publik_busy, never sign_in_required.
+//   publik's daily limit becomes 429 daily_cap_reached, never busy.
 //   A 402 from publik or from the engine becomes {"error": {"code": "insufficient_credit", "message", "inside_url", "url"}}.
 // The person's key never goes into an answer, a log line or an error message.
 
@@ -225,6 +226,9 @@ async function publikDetect(
     // publik's own refusal is JSON with a type. Anything else is the attack protection in front of publik.
     if (typeof b?.error?.type !== "string") return fail(503, "publik_busy", BUSY_MESSAGE);
     return { ...fail(401, "sign_in_required", "Sign in with publik again to use GPTHero."), signedOut: true };
+  }
+  if (res.status === 429 && b?.error?.type === "daily_cap_reached") {
+    return fail(429, "daily_cap_reached", "You reached the daily limit of publik. It starts again at midnight UTC.");
   }
   if (res.status === 400) {
     const short = /at least|too short|minimum/i.test(message ?? "");

@@ -361,6 +361,8 @@ function NowLine({ run }: { run: HumanizerRun }) {
             ? "publik did not answer. Press Try again."
             : code === "publik_busy"
               ? "publik is busy right now. Press Try again in a minute."
+              : code === "daily_cap_reached"
+                ? `${run.error?.message} Then press Try again.`
             : run.error?.message || "The step did not finish.";
     line = (
       <span className={cn(QUIET_CODES.includes(code) ? "text-ink" : "text-red-500")}>
