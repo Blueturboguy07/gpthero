@@ -5,7 +5,7 @@ import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/humanizer-parts";
-import { engineStep, mockEnabled, mockStep, reopenRun, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
+import { engineStep, humanize, mockEnabled, mockStep, reopenRun, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
 import type { DocClass } from "@/lib/scan/types";
 import { HumanizePanel, REPLACE_LINE } from "./humanize-panel";
 
@@ -13,14 +13,32 @@ export interface HumanizeTarget {
   text: string;
   scanId?: string;
   originalScan?: { ai_probability: number; class: DocClass };
+  /** The person edited the text after the scan: `text` is not the text on the screen. */
+  edited?: boolean;
+  /** Scans the edited text and starts its rewrite (/scan). Where it is missing, the person presses Re-scan first. */
+  onHumanizeEdited?: () => void;
 }
 
 /**
  * Start the live humanizer run of a scanned text. The button below the AI rating and the dock over the document
- * both call it, so both control the same run (one run at a time, lib/scan/humanizer-run.ts).
+ * both call it, so both control the same run (one run at a time, lib/scan/humanizer-run.ts). An edited text is scanned
+ * first: nobody pays for a rewrite of the old text.
  */
-export function startHumanize({ text, scanId, originalScan }: HumanizeTarget) {
-  startRun({ original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep });
+export function startHumanize(target: HumanizeTarget) {
+  if (target.edited) return target.onHumanizeEdited?.();
+  startRun(runOptions(target));
+}
+
+/**
+ * "Humanize" was pressed on the scanner card and the scan is ready (/scan): the rewrite starts without a second press.
+ * A long text waits for the button, which says first in how many parts it runs.
+ */
+export function humanizeScan(target: HumanizeTarget) {
+  if (humanizerParts(target.text) === 1) humanize(runOptions(target));
+}
+
+function runOptions({ text, scanId, originalScan }: HumanizeTarget) {
+  return { original: text, scanId, originalScan, stepFn: mockEnabled() ? mockStep : engineStep };
 }
 
 /** Said before a run of a long text starts. */
@@ -41,7 +59,7 @@ function usePulse() {
 }
 
 /**
- * "Humanize this text": shown right below the AI rating when the result is AI or mixed.
+ * "Humanize this text": shown right below the AI rating. It glows when the result is AI or mixed.
  * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
  * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
  * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
@@ -52,8 +70,9 @@ export function HumanizeButton(props: HumanizeTarget) {
   const pulse = usePulse();
   const parts = useMemo(() => humanizerParts(props.text), [props.text]);
   if (run && run.original === props.text) {
-    const startNew = () => startHumanize(props);
-    return run.closed ? <KeptVersions run={run} onNew={startNew} /> : <HumanizePanel run={run} onNew={startNew} />;
+    if (run.closed) return <KeptVersions run={run} target={props} />;
+    // The open panel works on the scanned text, also when the text was edited before.
+    return <HumanizePanel run={run} onNew={() => startHumanize({ ...props, edited: false })} />;
   }
 
   if (parts === null) {
@@ -72,16 +91,18 @@ export function HumanizeButton(props: HumanizeTarget) {
       <button
         type="button"
         data-testid="humanize-button"
+        disabled={needsRescan(props)}
         onClick={() => startHumanize(props)}
         onMouseEnter={pulse.onMouseEnter}
         className={cn(
-          "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring",
-          pulse.className,
+          "inline-flex h-11 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-ink px-5 text-[15px] font-medium text-gray-50 transition-colors hover:bg-gray-600 focus-ring disabled:pointer-events-none disabled:opacity-40",
+          props.originalScan?.class !== "human" && !needsRescan(props) && pulse.className,
         )}
       >
         <Wand2 className="size-4 text-ai-400" strokeWidth={1.75} aria-hidden />
         Humanize this text
       </button>
+      {needsRescan(props) ? <RescanFirst /> : null}
       {parts > 1 ? (
         <p className="mt-2 text-[13px] leading-5 text-muted" data-testid="humanize-parts-note">
           {partsLine(parts)}
@@ -91,8 +112,14 @@ export function HumanizeButton(props: HumanizeTarget) {
   );
 }
 
+const needsRescan = (t: HumanizeTarget) => !!t.edited && !t.onHumanizeEdited;
+
+function RescanFirst() {
+  return <p className="mt-2 text-[13px] leading-5 text-muted">You changed the text. Press Re-scan first.</p>;
+}
+
 /** After Close: the versions that exist, or a new rewrite. */
-function KeptVersions({ run, onNew }: { run: HumanizerRun; onNew: () => void }) {
+function KeptVersions({ run, target }: { run: HumanizerRun; target: HumanizeTarget }) {
   const rewrites = run.versions.length - 1;
   return (
     <section data-testid="humanize-kept" aria-label="Humanizer" className="rounded-xl border border-line bg-white px-4 py-4">
@@ -104,10 +131,11 @@ function KeptVersions({ run, onNew }: { run: HumanizerRun; onNew: () => void }) 
         <Button data-testid="humanize-show-kept" variant="dark" size="md" onClick={reopenRun}>
           Show the versions
         </Button>
-        <Button data-testid="humanize-new" variant="white" size="md" onClick={onNew}>
+        <Button data-testid="humanize-new" variant="white" size="md" className="disabled:opacity-40" disabled={needsRescan(target)} onClick={() => startHumanize(target)}>
           Start a new rewrite
         </Button>
       </div>
+      {needsRescan(target) ? <RescanFirst /> : null}
     </section>
   );
 }

@@ -311,6 +311,17 @@ export function openRun(original: string) {
   emit();
 }
 
+/**
+ * "Humanize" on the scanner card. The rewrite of this text that is kept shows (a run that waits goes on), so nothing
+ * is paid two times. Without one, or when it was stopped before its first version, a new run starts.
+ */
+export function humanize(opts: Parameters<typeof startRun>[0]) {
+  openRun(opts.original);
+  if (state?.original !== opts.original || (state.status === "stopped" && state.versions.length === 1)) return startRun(opts);
+  reopenRun();
+  playRun();
+}
+
 async function loop(runId: number) {
   for (let calls = 0; ; ) {
     const s = state;

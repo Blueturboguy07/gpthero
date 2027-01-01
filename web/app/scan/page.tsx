@@ -4,13 +4,14 @@ import Link from "next/link";
 import { BugButton } from "@/components/report/bug-button";
 import { useEffect, useState } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
+import { humanizeScan } from "@/components/scan/humanize-button";
 import { ResultView } from "@/components/scan/result-view";
 import { ScannerCard } from "@/components/scan/scanner-card";
 import { Wordmark } from "@/components/site/wordmark";
 import { buttonClass } from "@/components/ui/button";
 import { WhoWroteDialog } from "@/components/scan/who-wrote-dialog";
 import { afterAnswer, detectorOf, labelPrefs, shareLabel } from "@/lib/scan/labels";
-import { answerScan, clearAnswer, dialogStep, getScan, markShared, resumeIfNeeded, startScan, useScan } from "@/lib/scan/store";
+import { answerScan, clearAnswer, dialogStep, getScan, markShared, resumeIfNeeded, startScan, takeHumanize, useScan } from "@/lib/scan/store";
 
 /** The dialog "Who wrote this text?" opens this long after the result shows; the dock slides down after it. */
 const REVEAL_MS = 2500;
@@ -36,6 +37,16 @@ export default function ScanPage() {
       if (s?.id === resultId && s.ask === "pending" && labelPrefs().asksOff) answerScan(resultId, null);
       setRevealedFor(resultId);
     }, REVEAL_MS);
+    return () => clearTimeout(t);
+  }, [resultId]);
+  // "Humanize" on the scanner card: the rewrite starts as soon as the AI check is there.
+  useEffect(() => {
+    if (!resultId) return;
+    const t = setTimeout(() => {
+      const s = takeHumanize();
+      const d = s?.result?.document;
+      if (s && d) humanizeScan({ text: s.text, scanId: s.id, originalScan: { ai_probability: d.ai_probability, class: d.class } });
+    }, 0);
     return () => clearTimeout(t);
   }, [resultId]);
   const revealed = resultId !== null && revealedFor === resultId;
@@ -65,7 +76,9 @@ export default function ScanPage() {
           error={scan.error}
           // Re-scan keeps the kind of the scan; "Scan for AI" and "Try again" on the AI tab run an AI scan.
           // A re-scan asks no question and stores the parent scan id (an edit pair in the labels store).
-          onRescan={(text, o) => void startScan({ text, kind: o?.withAi ? "ai" : scan.kind, title: scan.title, parentId: scan.id })}
+          // "Try again" after a failed scan still starts the rewrite when "Humanize" was pressed.
+          onRescan={(text, o) => void startScan({ text, kind: o?.withAi && !scan.humanize ? "ai" : scan.kind, title: scan.title, parentId: scan.id, humanize: scan.humanize })}
+          onHumanize={(text) => void startScan({ text, kind: "humanizer", title: scan.title, parentId: scan.id, humanize: true })}
           scanId={scan.result ? scan.id : undefined}
           sourceAnswer={scan.answer}
           onAnswerUndone={() => clearAnswer(scan.id)}
