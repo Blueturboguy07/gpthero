@@ -70,7 +70,7 @@ def words(t: str) -> int:
 
 def keeps_content(src: str, out: str) -> bool:
     """Cheap guard: the rewrite has a similar length and still holds most of the numbers of the source."""
-    a, b = words(src), words(out)
+    a, b = _size(src), _size(out)
     if b < 0.6 * a or b > 1.5 * a:
         return False
     nums = set(_NUM.findall(src))
@@ -259,6 +259,18 @@ _SENT = re.compile(rf"(?!{_GOES_ON})(?<=[.!?])\s+(?={_START})|(?<=[.!?\u2026]){_
 _QUOTES = tuple("\"\u201c\u201d\u201e\u2018\u2019\u201a\u00ab\u00bb\u2039\u203a")
 
 
+# The sentence ends that _SENT does not know: the marks of other scripts, and a sentence that starts with ¿ or ¡ or with a
+# letter that is not A to Z (_starts). A single letter with a dot ("А. С. Пушкин", "г. Тула", "M. Élie") ends no sentence.
+_MARKS = "\u3002\uff01\uff1f\uff61\u0964\u0965\u061f\u06d4\u0589\u1362"
+_END_OTHER = re.compile(rf"(?<=[{_MARKS}])(?![{_MARKS}])[{_CLOSE}\u300d\u300f\uff09\u300b]*\s*"
+                        rf"|(?<=[.!?\u2026])(?<!\b[^\W\d_\uac00-\ud7a3]\.){_CLOSERS}*\s+(?=[\u00a1\u00bf]|[{_OPEN}]*([^\W\d_]))")
+
+
+def _starts(c: str) -> bool:
+    """A capital letter that is not A to Z, or a letter of a script that has no capitals."""
+    return not c.isascii() and (c.isupper() or not c.islower() and _other_script(c))
+
+
 def _quoted(t: str) -> bool:
     """The text itself starts or ends with a quotation mark: clean must not take it away from a rewrite."""
     return t.strip().startswith(_QUOTES) or t.strip().endswith(_QUOTES)
@@ -266,11 +278,21 @@ def _quoted(t: str) -> bool:
 
 def split_sentences(text: str) -> list[str]:
     """Sentences with their trailing space or line break kept, so "".join(parts) == text."""
-    out, last = [], 0
-    for m in _SENT.finditer(text):
-        out.append(text[last:m.end()]); last = m.end()
-    out.append(text[last:])
-    return [x for x in out if x]
+    ends = {m.end() for m in _SENT.finditer(text)}
+    ends |= {m.end() for m in _END_OTHER.finditer(text) if not m.group(1) or _starts(m.group(1))}
+    cuts = [0, *sorted(ends), len(text)]
+    return [text[a:b] for a, b in zip(cuts, cuts[1:]) if a < b]
+
+
+# "U.S." and "e.g." are no sentence ends here.
+_ENDS = re.compile(rf"(?<=\w\w)[.!?\u2026]+(?=[{_CLOSE}]*(?:\s|$))|[{_MARKS}]+")
+
+
+def fits(src: str, out: str) -> bool:
+    """The rewrite can take the place of one piece of the text. A piece that holds more than one sentence (split_sentences
+    missed an end) must keep most of its words and at least half of its sentences."""
+    a, b, n = _size(src), _size(out), len(_ENDS.findall(src))
+    return (0.4 if n < 2 else 0.6) * a <= b <= 2.2 * a and (n < 3 or 2 * len(_ENDS.findall(out)) >= n)
 
 
 def alternatives(text: str, sents: list[str], n: int = ALTS) -> list[list[str]]:
@@ -278,14 +300,14 @@ def alternatives(text: str, sents: list[str], n: int = ALTS) -> list[list[str]]:
     listing = "\n".join(f"{k + 1}. {s.strip()}" for k, s in enumerate(sents))
     r = chat([{"role": "system", "content": ALT_SYSTEM.format(n=n)},
               {"role": "user", "content": f"TEXT:\n{text[:2400]}\n\nSENTENCES:\n{listing}"}],
-             json_schema=ALT_SCHEMA, options={"temperature": 1.0, "num_predict": 200 + 5 * n * sum(words(s) for s in sents)}, timeout=90)
+             json_schema=ALT_SCHEMA, options={"temperature": 1.0, "num_predict": 200 + 5 * n * sum(_size(s) for s in sents)}, timeout=90)
     out: list[list[str]] = [[] for _ in sents]
     for it in (r.data or {}).get("items", []):
         k = it.get("n") if isinstance(it, dict) else None
         if isinstance(k, int) and 1 <= k <= len(sents):
             src = sents[k - 1]
             alts = [clean(a, _quoted(src)) for a in it.get("rewrites", []) if isinstance(a, str)]
-            out[k - 1] = [a for a in alts if a and a != src.strip() and 0.4 * words(src) <= words(a) <= 2.2 * words(src)][:n]
+            out[k - 1] = [a for a in alts if a and a != src.strip() and fits(src, a)][:n]
     return out
 
 
@@ -365,7 +387,7 @@ def sweep_once(text: str, cur: dict | None = None, deadline: float | None = None
     nothing = {"text": text, "changed": False, "swaps": 0, "pushed": False, "after": cur, "passes": 0, "calls": 0}
     if deadline is not None and time.time() > deadline - 30:
         return nothing
-    idx = pick_sentences(sents, [i for i, s in enumerate(sents) if words(s) >= 5], cap)
+    idx = pick_sentences(sents, [i for i, s in enumerate(sents) if _size(s) >= 5], cap)
     groups = [idx[k:k + BATCH] for k in range(0, len(idx), BATCH)]
     wait_s = None if deadline is None else deadline - time.time()
     t_pick = time.time()
@@ -639,20 +661,17 @@ def meaning_points(original: str) -> list[dict]:
             if p["point"].strip() and _found(p.get("quote") or "", original)][:cap]
 
 
-# The sentence ends that split_sentences does not know: the marks of other scripts, and a sentence that starts in one.
-_END_OTHER = re.compile(rf"(?<=[\u3002\uff01\uff1f\uff61\u0964\u0965\u061f\u06d4\u0589\u1362])[{_CLOSE}\u300d\u300f\uff09\u300b]*\s*"
-                        rf"|(?:(?<=[.!?\u2026]){_CLOSERS}*\s+|(?<=\S)[^\S\n]*\n\s*)(?=[{_OPEN}]*([^\W\d_]))")
+_LINE_OTHER = re.compile(rf"(?<=\S)[^\S\n]*\n\s*(?=[{_OPEN}]*([^\W\d_]))")
 
 
 def _pieces(text: str) -> list[str]:
-    """The sentences of the text, in every script. Without them, one point would carry the whole text to Claude."""
+    """The sentences of the text, and in another script also its lines (a heading, a list)."""
     out = []
     for s in split_sentences(text):
         last = 0
-        for m in _END_OTHER.finditer(s):
-            if m.group(1) and (m.group(1).islower() or not _other_script(m.group(1))):
-                continue
-            out.append(s[last:m.end()]); last = m.end()
+        for m in _LINE_OTHER.finditer(s):
+            if _other_script(m.group(1)) and _starts(m.group(1)):
+                out.append(s[last:m.end()]); last = m.end()
         out.append(s[last:])
     return out
 
