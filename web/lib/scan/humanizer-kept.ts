@@ -1,7 +1,7 @@
 // The humanizer runs of this browser tab. They stay next to the saved scan (lib/scan/store.ts), in sessionStorage: a
 // reload keeps them, and they go away with the tab. No text goes to a server from here.
 
-import type { HumanizerRun } from "./humanizer-run";
+import type { HumanizerRun, Meaning, PartResult, Version } from "./humanizer-run";
 
 const KEY = "litmus:humanizer-runs";
 export const MAX_RUNS = 5;
@@ -22,10 +22,50 @@ function thin(run: HumanizerRun, checked: boolean): HumanizerRun {
   return { ...run, versions: run.versions.filter((_, i) => stay[i]), cursor: stay.slice(0, run.cursor).filter(Boolean).length };
 }
 
+/** The version with the lowest scanned AI chance (the newest one on a tie). */
+function bestIndex(versions: Version[]): number {
+  let best = versions.length - 1;
+  let bestP = Infinity;
+  versions.forEach((v, i) => {
+    if (typeof v.ai_probability === "number" && v.ai_probability <= bestP) {
+      bestP = v.ai_probability;
+      best = i;
+    }
+  });
+  return best;
+}
+
+const meaningOf = (r?: { lost?: string[] }): Meaning | undefined => r && (r.lost?.length ? "problem" : "kept");
+
+/**
+ * A run that an older version of the page saved: there, a review came before each AI check. It goes on in the new order
+ * from the same step. A review that was not finished waits until the text passes the AI check; its notes and the list of
+ * points stay, so nothing is paid two times.
+ */
+function checkFirst(run: HumanizerRun): HumanizerRun {
+  if (run.checkFirst) return run;
+  const reviewOf = (part: number, round: number) => run.log.find((l) => l.step === "review" && l.part === part && l.round === round);
+  const given = run.status === "done" ? bestIndex(run.versions) : -1;
+  const versions = run.versions.map((v, i) => {
+    if (i === 0 || (v.step !== "review" && typeof v.ai_probability !== "number")) return v;
+    const part = v.part ?? 0;
+    return { ...v, meaning: meaningOf(v.step === "scan" ? run.results[part] : reviewOf(part, v.round)), ...(i === given ? { best: true } : {}) };
+  });
+  const own = run.log.filter((l) => l.part === run.part);
+  const last = own.map((l) => l.step).lastIndexOf("review");
+  const same = last >= 0 && !own.slice(last + 1).some((l) => l.changed);
+  const checked = <T extends PartResult>(r: T): T => ({ ...r, meaning: meaningOf(r) });
+  const best = run.best && checked(run.best);
+  const next: HumanizerRun = { ...run, checkFirst: true, versions, best, sure: best, results: run.results.map(checked), meaning: same ? meaningOf(run) : undefined, lost: same ? run.lost : undefined };
+  if (run.step !== "review" || run.status === "done" || run.status === "stopped") return next;
+  const points = run.points ?? (run.review?.points as HumanizerRun["points"] | null) ?? undefined;
+  return { ...next, points, step: "scan", ...(run.status === "error" ? { status: "paused", error: null } : {}) };
+}
+
 export function loadRuns(): HumanizerRun[] {
   try {
     const runs = JSON.parse(sessionStorage.getItem(KEY) ?? "[]") as HumanizerRun[];
-    return runs.filter((r) => typeof r.original === "string" && r.versions[r.cursor] && r.parts.length === r.bodies.length);
+    return runs.filter((r) => typeof r.original === "string" && r.versions[r.cursor] && r.parts.length === r.bodies.length).map(checkFirst);
   } catch {
     return [];
   }

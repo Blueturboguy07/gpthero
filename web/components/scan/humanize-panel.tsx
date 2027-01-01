@@ -13,7 +13,6 @@ import {
   ASK_ROUND,
   MAX_ROUNDS,
   QUIET_CODES,
-  bestIndex,
   closeRun,
   pauseRun,
   playRun,
@@ -35,7 +34,7 @@ export const REPLACE_LINE = "A new rewrite replaces these versions.";
 type StageState = "done" | "active" | "waiting" | "error" | "pending" | "skipped";
 
 interface Stage {
-  key: StepName;
+  key: string;
   label: string;
   state: StageState;
   detail?: ReactNode;
@@ -44,7 +43,7 @@ interface Stage {
 const NOW_LINE: Record<StepName, (run: HumanizerRun) => string> = {
   styles: () => "Writing 3 style rewrites and keeping the one that reads most human.",
   sweep: (r) => `Sweep ${r.sweep}: rewriting each sentence 4 ways and keeping the rewrites that lower the AI score.`,
-  review: () => "Claude is checking each point of your original, and fixing only what it finds.",
+  review: (r) => `${r.last ? "Last step for the best version: " : ""}Claude is checking each point of your original, and fixing only what it finds.`,
   scan: () => "Running a full AI check on this version.",
 };
 
@@ -59,7 +58,7 @@ function plural(n: number, word: string) {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-/** The four stages of the shown round, with their state and a short result. */
+/** The stages of the shown round, with their state and a short result. After a repair by Claude the AI check runs again. */
 function stagesOf(run: HumanizerRun): Stage[] {
   const r = run.round;
   const inRound = run.log.filter((l) => l.part === run.part && l.round === r);
@@ -77,14 +76,29 @@ function stagesOf(run: HumanizerRun): Stage[] {
 
   const styles = find("styles")[0];
   const sweeps = find("sweep");
-  const review = find("review")[0];
-  const scan = find("scan")[0];
   const sweepDone = sweeps.length > 0 && run.step !== "sweep";
   const lastSweep: StepLog | undefined = sweeps[sweeps.length - 1];
 
   const sweepState = run.step === "sweep" ? stateFor("sweep", false) : sweepDone ? "done" : "pending";
   const sweepLabel =
     run.step === "sweep" && !ended ? `Sentence sweep ${run.sweep}` : sweeps.length > 1 ? `Sentence sweeps (${sweeps.length})` : "Sentence sweep";
+
+  const checks: Stage[] = inRound.flatMap((l, i) =>
+    l.step === "scan"
+      ? { key: `check-${i}`, label: CHECK_LABEL.scan, state: "done" as const, detail: <ScanDetail scan={l} /> }
+      : l.step === "review"
+        ? { key: `check-${i}`, label: CHECK_LABEL.review, state: "done" as const, detail: <MeaningDetail review={l} /> }
+        : [],
+  );
+  const step = run.step;
+  if ((step === "scan" || step === "review") && !ended && !run.asking) {
+    checks.push({ key: "check-now", label: step === "scan" && find("scan").length ? "AI check again" : CHECK_LABEL[step], state: stateFor(step, false) });
+  }
+  if (!checks.some((c) => c.label === CHECK_LABEL.scan)) checks.push({ key: "scan", label: CHECK_LABEL.scan, state: "pending" });
+  if (!checks.some((c) => c.label === CHECK_LABEL.review)) {
+    const passed = ended && run.outcome !== "stopped";
+    checks.push({ key: "review", label: CHECK_LABEL.review, state: "pending", detail: passed ? "Not needed" : ended ? null : "When the text passes the AI check" });
+  }
 
   return [
     {
@@ -105,23 +119,24 @@ function stagesOf(run: HumanizerRun): Stage[] {
           : "No better sentences")
         : null,
     },
-    {
-      key: "review",
-      label: "Claude review",
-      state: stateFor("review", !!review),
-      detail: review ? <MeaningDetail review={review} /> : null,
-    },
-    {
-      key: "scan",
-      label: "AI check",
-      state: stateFor("scan", !!scan),
-      detail: scan ? (
-        <span className={cn("font-medium", scan.class === "human" ? "text-human-700" : scan.class === "mixed" ? "text-mixed-500" : "text-ai-700")}>
-          AI {pct(scan.ai_probability ?? 0)}%{scan.class === "human" ? " · human" : scan.class === "mixed" ? " · mixed" : ""}
-        </span>
-      ) : null,
-    },
+    ...checks,
   ];
+}
+
+const CHECK_LABEL = { scan: "AI check", review: "Claude review" };
+
+function ScanDetail({ scan }: { scan: StepLog }) {
+  return (
+    <span className={cn("font-medium", scan.class === "human" ? "text-human-700" : scan.class === "mixed" ? "text-mixed-500" : "text-ai-700")}>
+      AI {pct(scan.ai_probability ?? 0)}%{scan.class === "human" ? " · human" : scan.class === "mixed" ? " · mixed" : ""}
+    </span>
+  );
+}
+
+/** Said for each version, because a person can copy it: did Claude compare its meaning with the original? */
+export function meaningLine({ meaning, part }: Version): string {
+  const what = part === undefined ? "Meaning" : `Meaning of part ${part + 1}`;
+  return meaning === "kept" ? `${what} checked by Claude` : meaning === "problem" ? `${what}: Claude found a problem` : `${what} not checked`;
 }
 
 /** The meaning check: points kept, what the repair fixed, and what is still wrong (red). */
@@ -248,9 +263,10 @@ function RoundTrack({ run }: { run: HumanizerRun }) {
     <div className="grid grid-cols-5 gap-1.5" aria-hidden>
       {Array.from({ length: MAX_ROUNDS }, (_, i) => {
         const r = i + 1;
-        const scan = run.log.find((l) => l.part === run.part && l.round === r && l.step === "scan");
-        const current = r === run.round && !scan;
-        const done = !!scan;
+        const scan = run.log.filter((l) => l.part === run.part && l.round === r && l.step === "scan").at(-1);
+        // After the AI check, the review of this round (or of the best version) can still run.
+        const current = r === run.round && (!scan || (!ended && !run.asking));
+        const done = !!scan && !current;
         return (
           <div key={r} className="flex min-w-0 flex-col gap-1">
             <span
@@ -262,7 +278,7 @@ function RoundTrack({ run }: { run: HumanizerRun }) {
             />
             <span className={cn("truncate text-[11px] leading-4", current || done ? "text-ink" : "text-muted")}>
               R{r}
-              {done ? <span className="text-muted"> · {pct(scan.ai_probability ?? 0)}%</span> : null}
+              {scan ? <span className="text-muted"> · {pct(scan.ai_probability ?? 0)}%</span> : null}
             </span>
           </div>
         );
@@ -376,7 +392,8 @@ function GoOn({ run }: { run: HumanizerRun }) {
         {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {ASK_ROUND} rounds. Go on?
       </p>
       <p className="mt-1 text-[12px] leading-4 text-muted">
-        Up to {more} more rounds can run{hosted ? ", and each one costs about as much as a round before" : ""}. If you stop, all versions stay
+        Up to {more} more rounds can run{hosted ? ", and each one costs about as much as a round before" : ""}. If you stop,{" "}
+        {run.best?.meaning ? "" : "Claude checks the meaning of the best version one time, and "}all versions stay
         {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -423,7 +440,7 @@ function EndResult({ run }: { run: HumanizerRun }) {
     body = `AI chance ${pct(last?.ai_probability ?? 0)}%.` + (run.cursor === run.versions.length - 1 ? " The newest version is selected." : "");
   } else if (run.outcome === "max_rounds") {
     title = `Still ${last?.class === "mixed" ? "mixed" : "AI"} after ${plural(run.round, "round")}: the best version is selected`;
-    const best = run.versions[bestIndex(run.versions)];
+    const best = run.versions.find((v) => v.best);
     body = typeof best?.ai_probability === "number" ? `Best AI chance ${pct(best.ai_probability)}% (${best.label}).` : "";
   } else {
     title = long ? `Stopped in part ${run.part + 1} of ${run.parts.length}` : `Stopped in round ${run.round}`;
@@ -521,7 +538,7 @@ function Controls({ run }: { run: HumanizerRun }) {
 function VersionList({ run }: { run: HumanizerRun }) {
   const listRef = useRef<HTMLOListElement>(null);
   // One "best" version only for a text of one part: the scores of a long text are per part.
-  const best = run.status === "done" && run.outcome === "max_rounds" && run.parts.length === 1 ? bestIndex(run.versions) : -1;
+  const best = run.outcome === "max_rounds" && run.parts.length === 1;
   const count = run.versions.length;
 
   // Keep the selected row in view inside the list (never scroll the page).
@@ -559,7 +576,7 @@ function VersionList({ run }: { run: HumanizerRun }) {
               >
                 <span className={cn("size-1.5 shrink-0 rounded-full", sel ? "bg-blue-500" : "bg-transparent")} aria-hidden />
                 <span className={cn("min-w-0 flex-1 truncate", sel && "font-semibold")}>{v.label}</span>
-                {i === best ? <span className="shrink-0 rounded bg-human-100 px-1.5 text-[11px] font-medium text-human-700">best</span> : null}
+                {best && v.best ? <span className="shrink-0 rounded bg-human-100 px-1.5 text-[11px] font-medium text-human-700">best</span> : null}
                 <span
                   className={cn("shrink-0 tabular-nums", typeof v.ai_probability === "number" ? "font-medium" : "text-muted")}
                   title={
@@ -574,6 +591,11 @@ function VersionList({ run }: { run: HumanizerRun }) {
           );
         })}
       </ol>
+      {run.cursor > 0 ? (
+        <p className="mt-1.5 text-[12px] leading-4 text-muted" data-testid="humanize-meaning">
+          {meaningLine(run.versions[run.cursor])}.
+        </p>
+      ) : null}
     </div>
   );
 }

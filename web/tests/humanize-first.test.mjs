@@ -43,6 +43,7 @@ const { ToastProvider } = await import("../components/ui/toast.tsx");
 const { AiTab } = await import("../components/scan/ai-tab.tsx");
 const { ScannerCard } = await import("../components/scan/scanner-card.tsx");
 const { startHumanize } = await import("../components/scan/humanize-button.tsx");
+const { HumanizePanel } = await import("../components/scan/humanize-panel.tsx");
 const store = await import("../lib/scan/store.ts");
 const run = await import("../lib/scan/humanizer-run.ts");
 let loads = 0;
@@ -125,7 +126,7 @@ test("Humanize on a text with a rewrite: the versions show and nothing runs agai
   assert.equal((await settled()).status, "paused");
   run.humanize({ original: "old words", stepFn });
   assert.equal((await settled()).outcome, "human");
-  assert.deepEqual(steps, ["styles", "sweep", "review", "scan"]);
+  assert.deepEqual(steps, ["styles", "sweep", "scan", "review"]);
   run.closeRun();
   run.humanize({ original: "old words", stepFn });
   assert.deepEqual([run.getRun().closed, run.getRun().versions.length, steps.length], [false, 2, 4]);
@@ -134,6 +135,25 @@ test("Humanize on a text with a rewrite: the versions show and nothing runs agai
   run.stopRun();
   run.humanize({ original: "third text", stepFn });
   assert.equal((await settled()).outcome, "human");
+});
+
+test("each version that a person can copy says if Claude checked its meaning", async () => {
+  // Round 1 reads as AI. Round 2 passes, and Claude finds no problem.
+  const stepFn = async (req) => {
+    if (req.step === "scan") return { ...req, class: req.round > 1 ? "human" : "ai", ai_probability: req.round > 1 ? 0.1 : 0.8 };
+    const changed = req.step === "sweep";
+    return { ...req, text: changed ? `${req.text} ${req.round}` : req.text, changed, ai_probability: 0.1, points_total: 8, points_kept: 8 };
+  };
+  run.humanize({ original: "first words", stepFn });
+  while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
+  const page = () => html(createElement(HumanizePanel, { run: run.getRun(), cost: null, onNew: () => {} })).replace(/<[^>]+>/g, "|");
+  assert.equal(run.getRun().versions.length, 3);
+  assert.match(page(), /Meaning checked by Claude/);
+  assert.doesNotMatch(page(), /Meaning not checked/);
+  run.undo();
+  assert.match(page(), /Meaning not checked/);
+  run.undo();
+  assert.doesNotMatch(page(), /Meaning (not )?checked/, "the original needs no check");
 });
 
 test("Scan this version: the way back to the versions costs nothing, also after a reload and a re-scan", async () => {
