@@ -1,6 +1,7 @@
 // Tests of the humanizer split and schedule. Run in web/:  npx tsx --test lib/scan/humanizer.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { costLine, runUse } from "./humanizer-cost";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
 import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopHere, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
 import { EngineError } from "./types";
@@ -601,4 +602,29 @@ test("a long text asks one time for each part; Stop here keeps the best version 
   assert.equal(shape(s.versions.at(-1)!.text), long);
   assert.ok(b.requests.every((r) => r.part < 2));
   clearRuns();
+});
+
+// ------------------------------------------------------------------ the line before the start (Dec 31, 2026)
+
+test("the line says the share of the plan, or of what is left, and never an amount", () => {
+  const plan = (month: number, used = 0, extra = 0) => ({ left: month - used + extra, plan: month, planLeft: month - used });
+  const credit = (left: number) => ({ left, plan: 0, planLeft: 0 });
+  const M = 1_000_000;
+  const said = (words: number, l: Parameters<typeof costLine>[1]) => costLine(words, l)?.replace("This text can use ", "").replace(" You can stop at any time and keep the last version.", "") ?? null;
+  assert.equal(said(700, plan(3 * M)), "up to about a quarter of your plan for this month.");
+  assert.equal(said(1000, plan(3.3 * M)), "up to about a third of your plan for this month.");
+  assert.equal(said(700, plan(8 * M)), null, "under a tenth of what is left");
+  assert.equal(said(700, plan(8 * M, 6.5 * M)), "up to about half of what you have left.", "a small share of the plan, a large share of the rest");
+  assert.equal(said(700, plan(3 * M, 2.9 * M, 1.4 * M)), "up to about half of what you have left.", "the plan alone cannot pay for it");
+  assert.equal(said(700, credit(1.4 * M)), "up to about half of what you have left.");
+  assert.equal(said(700, credit(0.8 * M)), "nearly all of what you have left.");
+  assert.equal(said(700, credit(0.5 * M)), "all that you have left.");
+  assert.equal(said(700, credit(20 * M)), null);
+  for (const none of [null, credit(0), credit(NaN)]) assert.equal(said(700, none), null);
+  for (let w = 40; w < 11_000; w += 7) {
+    assert.ok(runUse(w + 7) >= runUse(w) * 0.9, `${w} words`);
+    const line = costLine(w, plan(20 * M, 5 * M));
+    if (line) assert.match(line, /^This text can use [a-z ]+\. You can stop at any time and keep the last version\.$/);
+  }
+  assert.ok(runUse(10_000) > 4 * runUse(2000) && runUse(10_000) < 4 * runUse(3000));
 });

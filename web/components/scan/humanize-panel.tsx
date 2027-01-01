@@ -150,7 +150,7 @@ function quick(text: string, p?: number) {
  * the controls (Pause / Play, Stop, Undo, Redo, Revert) and the version list. At the end: the result and
  * "Scan this version".
  */
-export function HumanizePanel({ run, onNew }: { run: HumanizerRun; onNew: () => void }) {
+export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: string | null; onNew: () => void }) {
   const router = useRouter();
   const ended = run.status === "done" || run.status === "stopped";
   const selected = run.versions[run.cursor];
@@ -221,6 +221,7 @@ export function HumanizePanel({ run, onNew }: { run: HumanizerRun; onNew: () => 
               {run.cursor === 0 || run.versions.length > 1 ? (
                 <p className="w-full text-[12px] leading-4 text-muted">{run.cursor === 0 ? "The original is selected. Select a rewrite to scan it." : REPLACE_LINE}</p>
               ) : null}
+              {cost ? <p className="w-full text-[12px] leading-4 text-muted">{cost}</p> : null}
             </div>
           </>
         ) : null}

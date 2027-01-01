@@ -8,6 +8,7 @@ import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/
 import { engineStep, hasRun, humanize, mockEnabled, mockStep, reopenRun, sameText, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
 import { scanBack, useScan } from "@/lib/scan/store";
 import type { DocClass } from "@/lib/scan/types";
+import { CostLine, useCostLine } from "./cost-line";
 import { HumanizePanel, REPLACE_LINE } from "./humanize-panel";
 
 export interface HumanizeTarget {
@@ -72,10 +73,12 @@ export function HumanizeButton(props: HumanizeTarget) {
   const scan = useScan();
   const pulse = usePulse();
   const parts = useMemo(() => humanizerParts(props.text), [props.text]);
-  if (run && sameText(run.original, props.text)) {
-    if (run.closed) return <KeptVersions run={run} target={props} />;
+  const mine = run && sameText(run.original, props.text) ? run : null;
+  const cost = useCostLine(props.text, !mine || !!mine.closed || mine.status === "done" || mine.status === "stopped");
+  if (mine) {
+    if (mine.closed) return <KeptVersions run={mine} target={props} cost={cost} />;
     // The open panel works on the scanned text, also when the text was edited before.
-    return <HumanizePanel run={run} onNew={() => startHumanize({ ...props, edited: false })} />;
+    return <HumanizePanel run={mine} cost={cost} onNew={() => startHumanize({ ...props, edited: false })} />;
   }
 
   if (parts === null) {
@@ -121,6 +124,7 @@ export function HumanizeButton(props: HumanizeTarget) {
           {partsLine(parts)}
         </p>
       ) : null}
+      <CostLine>{cost}</CostLine>
     </div>
   );
 }
@@ -132,13 +136,13 @@ function RescanFirst() {
 }
 
 /** After Close: the versions that exist, or a new rewrite. */
-function KeptVersions({ run, target }: { run: HumanizerRun; target: HumanizeTarget }) {
+function KeptVersions({ run, target, cost }: { run: HumanizerRun; target: HumanizeTarget; cost: string | null }) {
   const rewrites = run.versions.length - 1;
   return (
     <section data-testid="humanize-kept" aria-label="Humanizer" className="rounded-xl border border-line bg-white px-4 py-4">
       <p className="text-[14px] font-semibold leading-5 text-ink">You already humanized this text</p>
       <p className="mt-0.5 text-[12px] leading-4 text-muted">
-        {rewrites ? `${rewrites} version${rewrites === 1 ? " is" : "s are"} kept in this tab. ${REPLACE_LINE}` : "GPTHero found no better rewrite."}
+        {rewrites ? `${rewrites} version${rewrites === 1 ? " is" : "s are"} kept in this tab. ${REPLACE_LINE}` : "GPTHero found no better rewrite."} {cost}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button data-testid="humanize-show-kept" variant="dark" size="md" onClick={reopenRun}>
@@ -168,6 +172,7 @@ export function HumanizeDock({ cls, onStart, ...target }: HumanizeTarget & { cls
   const [opened, setOpened] = useState(false);
   const pulse = usePulse();
   const parts = useMemo(() => humanizerParts(target.text), [target.text]);
+  const cost = useCostLine(target.text);
   const start = () => {
     startHumanize(target);
     onStart?.();
@@ -227,6 +232,7 @@ export function HumanizeDock({ cls, onStart, ...target }: HumanizeTarget & { cls
                     <span className="block text-[18px] font-semibold leading-6 text-ink sm:text-[22px] sm:leading-7">Humanize this text</span>
                     <span className="mt-0.5 block text-[13px] leading-5 text-ink/70 sm:text-[14px]">{DOCK_LINE[cls]}</span>
                     {parts > 1 ? <span className="block text-[13px] leading-5 text-ink/70 sm:text-[14px]">{partsLine(parts)}</span> : null}
+                    {cost ? <span className="mt-1 block text-[13px] leading-5 text-ink/70">{cost}</span> : null}
                   </span>
                   <span className="hidden h-10 shrink-0 items-center gap-1.5 rounded-full bg-ink px-4 text-[14px] font-medium text-gray-50 transition-colors group-hover:bg-gray-600 md:inline-flex">
                     Start <ArrowRight className="size-4" aria-hidden />
