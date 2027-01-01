@@ -156,7 +156,7 @@ test("each version that a person can copy says if Claude checked its meaning", a
   assert.doesNotMatch(page(), /Meaning (not )?checked/, "the original needs no check");
 });
 
-test("the question after round 3 says what each answer pays, and the end names a problem that Claude did not repair", async () => {
+test("the question after round 3: each button says if it uses credit, and the end names a problem that Claude did not repair", async () => {
   // Never passes. Claude finds a problem in the best version and cannot repair it.
   const stepFn = async (req) => {
     if (req.step === "scan") return { ...req, class: "ai", ai_probability: 0.8 };
@@ -164,15 +164,30 @@ test("the question after round 3 says what each answer pays, and the end names a
     return { ...req, text: `${req.text} ${req.round}`, changed: true, ai_probability: 0.1 };
   };
   run.humanize({ original: "asking words", stepFn });
+  const panel = () => html(createElement(HumanizePanel, { run: run.getRun(), cost: null, onNew: () => {} })).replace(/<!-- -->/g, "");
   const settled = async () => {
     while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
-    return html(createElement(HumanizePanel, { run: run.getRun(), cost: null, onNew: () => {} })).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+    return panel().replace(/<\/?(p|button)[^>]*>/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
   };
+  const answers = () => ["humanize-go-on", "humanize-stop-here", "humanize-stop-now"].map((id) => button(panel(), id).trim());
   const asked = await settled();
-  assert.match(asked, /Up to 2 more rounds can run, and then Claude checks the meaning\. If you stop, Claude checks the best version now\./);
-  assert.doesNotMatch(asked, /as much as a round/, "the check costs much more than a round");
+  assert.match(asked, /still reads as AI after 3 rounds\. Go on\? Up to 7 more rounds can run/);
+  // The local version pays nothing, so its buttons name no credit.
+  assert.deepEqual(answers(), ["Go on", "Check the meaning, then stop", "Stop now"]);
+  const publik = await import("../lib/publik/client.ts");
+  publik.initPublik(true, "");
+  assert.match(await settled(), /Then Claude checks the meaning\. This check uses more credit than a round\./);
+  assert.deepEqual(answers(), ["Go on uses credit", "Check the meaning, then stop uses credit", "Stop now free"]);
+  publik.initPublik(false, "");
   run.stopHere();
   assert.match(await settled(), /Check the meaning: Claude still found a problem\./);
+  // The free stop: the box and the step list say that nobody checked the meaning.
+  run.humanize({ original: "other asking words", stepFn });
+  await settled();
+  run.stopNow();
+  const end = await settled();
+  assert.match(end, /Still AI after 3 rounds: the best version is selected.*Meaning not checked\..*Claude review \(pending\) ?Not done/);
+  assert.doesNotMatch(end, /Not needed|Claude still found/);
 });
 
 test("Scan this version: the way back to the versions costs nothing, also after a reload and a re-scan", async () => {

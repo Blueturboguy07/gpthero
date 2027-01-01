@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { costLine, runUse } from "./humanizer-cost";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
-import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopHere, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
+import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopHere, stopNow, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
 import { EngineError } from "./types";
 import { changedRanges, changedWordCount } from "./word-diff";
 
@@ -169,7 +169,7 @@ test("parts run one after the other; every version is the full document", async 
 });
 
 test("a part that does not pass keeps its best version, and the run goes on", async () => {
-  const chances = [0.7, 0.55, 0.8, 0.9, 0.85];
+  const chances = [0.7, 0.55, 0.8, 0.9, 0.85, 0.7, 0.75, 0.6, 0.9, 0.8];
   const { fn, requests } = script({ bodies, scan: (part, round) => (part === 1 ? chances[round - 1] : 0.1), sweeps: true });
   startRun({ original: long, stepFn: fn });
   const s = await ended();
@@ -177,7 +177,7 @@ test("a part that does not pass keeps its best version, and the run goes on", as
   assert.deepEqual(s.results.map((r) => [r.class, r.meaning]), [["human", "kept"], ["ai", "kept"], ["human", "kept"]]);
   const best = s.versions.findIndex((v) => v.label === "Part 2 · best version (round 2)");
   assert.ok(best > 0);
-  assert.equal(s.versions[best + 1].label, "Part 2 · Round 5 · Claude review");
+  assert.equal(s.versions[best + 1].label, "Part 2 · Round 10 · Claude review");
   assert.equal(requests.filter((r) => r.part === 1 && r.step === "review").length, 1);
   const last = splitForHumanizer(s.versions.at(-1)!.text)!;
   assert.equal(last[1].body, splitForHumanizer(s.versions[best + 1].text)![1].body);
@@ -281,7 +281,7 @@ test("a part that grows over the limit stays as it was", async () => {
 test("a text of one part: requests and versions as before", async () => {
   const text = `\n${block(400)}  \n`;
   const seen: StepRequest[] = [];
-  const chances = [0.7, 0.55, 0.8, 0.9, 0.85];
+  const chances = [0.7, 0.55, 0.8, 0.9, 0.85, 0.7, 0.75, 0.6, 0.9, 0.8];
   startRun({
     original: text,
     stepFn: async (req) => {
@@ -297,9 +297,9 @@ test("a text of one part: requests and versions as before", async () => {
   assert.equal(s.parts.length, 1);
   assert.ok(s.versions.every((v) => v.part === undefined && !v.label.startsWith("Part")));
   // The version of round 2 had the lowest AI chance: it gets the review, and the run ends with it.
-  assert.equal(s.versions.length, 7);
-  assert.equal(s.cursor, 6);
-  assert.deepEqual([s.versions[6].label, s.versions[6].text, s.versions[6].best, s.versions[6].meaning], ["Best version (round 2)", s.versions[2].text, true, "kept"]);
+  assert.equal(s.versions.length, 12);
+  assert.equal(s.cursor, 11);
+  assert.deepEqual([s.versions[11].label, s.versions[11].text, s.versions[11].best, s.versions[11].meaning], ["Best version (round 2)", s.versions[2].text, true, "kept"]);
   clearRuns();
 });
 
@@ -505,7 +505,7 @@ test("spaces and line breaks around the text: the rewrite that was paid shows, a
 // ------------------------------------------------------------------ the question after round 3 (Dec 31, 2026)
 
 /** An engine whose text never passes, or passes in round `pass`. Every sweep changes one word. */
-function stubborn(pass = 99, chances = [0.9, 0.6, 0.7, 0.8, 0.65]) {
+function stubborn(pass = 99, chances = [0.9, 0.6, 0.7, 0.8, 0.65, 0.5, 0.55, 0.7, 0.6, 0.9]) {
   const paid: string[] = [];
   let k = 0;
   const fn: StepFn = async (req) => {
@@ -575,6 +575,66 @@ test("Stop here ends like the last round: one review of the best version, which 
   clearRuns();
 });
 
+test("ten rounds: a text that passes in round 8 is asked about one time, and one that never passes ends after round 10", async () => {
+  tab();
+  clearRuns();
+  for (const [pass, outcome, last] of [[8, "human", 8], [99, "max_rounds", 10]] as const) {
+    const e = stubborn(pass);
+    startRun({ original: block(120), stepFn: e.fn });
+    assert.deepEqual([(await settled()).asking, getRun()!.round], [true, 3]);
+    playRun();
+    const s = await settled();
+    assert.deepEqual([s.status, s.asking, s.outcome, s.round], ["done", false, outcome, last]);
+    assert.equal(e.paid.filter((x) => x.endsWith("scan")).length, last);
+    assert.deepEqual(e.paid.filter((x) => x.endsWith("review")), [`${last} review`], "Claude checks one version");
+    if (last === 10) assert.deepEqual([s.versions.at(-1)!.label, s.versions.at(-1)!.ai_probability], ["Best version (round 6)", 0.5]);
+  }
+  clearRuns();
+});
+
+test("Stop now pays nothing: the run ends with the best version, which says that its meaning is not checked", async () => {
+  tab();
+  clearRuns();
+  const e = stubborn();
+  startRun({ original: block(120), stepFn: e.fn });
+  const open = await settled();
+  const n = e.paid.length;
+  stopNow();
+  const s = getRun()!;
+  assert.deepEqual([s.status, s.outcome, s.asking, s.round], ["done", "max_rounds", false, 3]);
+  assert.equal(s.versions.length, open.versions.length + 1);
+  const end = s.versions[s.cursor];
+  assert.deepEqual([end.label, end.ai_probability, end.meaning, end.best], ["Best version (round 2)", 0.6, undefined, true]);
+  playRun();
+  stopHere();
+  stopNow();
+  const page = await reloaded();
+  page.openRun(block(120));
+  page.playRun();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([page.getRun()!.status, page.getRun()!.versions.at(-1)!.meaning, getRun()!.versions.length], ["done", undefined, s.versions.length]);
+  assert.equal(e.paid.length, n, "nothing is paid after Stop now");
+  clearRuns();
+});
+
+test("Stop now in part 2 of a long text: the best version of that part, and the parts after it do not change", async () => {
+  tab();
+  clearRuns();
+  const chances = [0.9, 0.55, 0.8];
+  const e = script({ bodies, scan: (part, round) => (part === 1 ? chances[round - 1] : 0.1), sweeps: true });
+  startRun({ original: long, stepFn: e.fn });
+  assert.equal((await settled()).part, 1);
+  const n = e.requests.length;
+  stopNow();
+  const s = getRun()!;
+  assert.deepEqual([s.status, s.outcome, s.part, s.asking, s.cursor], ["stopped", "stopped", 1, false, s.versions.length - 1]);
+  assert.deepEqual([s.versions.at(-1)!.label, s.versions.at(-1)!.meaning], ["Part 2 · best version (round 2)", undefined]);
+  assert.equal(splitForHumanizer(s.versions.at(-1)!.text)![2].body, bodies[2]);
+  assert.equal(shape(s.versions.at(-1)!.text), long);
+  assert.equal(e.requests.length, n);
+  clearRuns();
+});
+
 test("Pause in the third AI check: the question comes, and one Play is enough", async () => {
   tab();
   clearRuns();
@@ -589,7 +649,7 @@ test("Pause in the third AI check: the question comes, and one Play is enough", 
 test("a long text asks one time for each part; Stop here keeps the best version of the part and the parts after it", async () => {
   tab();
   clearRuns();
-  const chances = [0.9, 0.55, 0.8, 0.7, 0.6];
+  const chances = [0.9, 0.55, 0.8, 0.7, 0.6, 0.6, 0.7, 0.8, 0.9, 0.7];
   const run = () => script({ bodies, scan: (part, round) => (part === 2 ? 0.1 : chances[round - 1]), sweeps: true });
   const a = run();
   startRun({ original: long, stepFn: a.fn });
@@ -677,7 +737,7 @@ test("a repair by Claude gets a new AI check; when it reads as AI, the run goes 
   clearRuns();
 });
 
-test("whatever the checks say, a run that ends gives a version with both checks, and Claude reviews at most one time for each round", async () => {
+test("whatever the checks say, a run that ends gives a version with both checks (not after Stop now), and Claude reviews at most one time for each round", async () => {
   tab();
   for (let k = 1; k <= 400; k++) {
     clearRuns();
@@ -686,16 +746,22 @@ test("whatever the checks say, a run that ends gives a version with both checks,
     const e = judge((i) => dice[i % 60][0], (i) => (dice[i % 60][1] ? 1 : 0));
     startRun({ original: k % 4 ? block(120) : long, stepFn: e.fn });
     let s = await settled();
+    let free = false;
     for (; s.asking; s = await settled()) {
-      if (rnd(3)) playRun();
-      else stopHere();
+      const answer = rnd(4);
+      if (answer > 1) playRun();
+      else if (answer) stopHere();
+      else {
+        free = true;
+        stopNow();
+      }
     }
     assert.ok(s.status === "done" || s.outcome === "stopped", `case ${k}`);
     const end = s.bodies.slice(0, s.part + 1).map((b) => b.trim());
     for (const [i, body] of end.entries()) {
       assert.equal(s.results[i].ai_probability, e.scanned.get(body), `case ${k}: AI check`);
-      assert.ok(e.reviewed.has(body), `case ${k}: meaning check`);
-      assert.equal(s.results[i].meaning, "kept");
+      if (!free || i < s.part) assert.ok(e.reviewed.has(body), `case ${k}: meaning check`);
+      assert.equal(s.results[i].meaning, e.reviewed.has(body) ? "kept" : undefined, `case ${k}: says what was checked`);
     }
     if (s.status === "done") assert.deepEqual([s.versions.at(-1)!.best, s.cursor], [true, s.versions.length - 1]);
     for (const v of s.versions.slice(1)) {
@@ -705,7 +771,7 @@ test("whatever the checks say, a run that ends gives a version with both checks,
     }
     for (let part = 0; part < s.parts.length; part++) {
       const own = e.asked.filter((r) => r.original === s.parts[part].body);
-      assert.ok(own.length <= 2 * 5, `case ${k}: ${own.length / 2} reviews`);
+      assert.ok(own.length <= 2 * 10, `case ${k}: ${own.length / 2} reviews`);
       assert.ok(own.filter((r) => !r.points && !r.review!.n).length <= 1, `case ${k}: the points are asked one time`);
     }
   }
@@ -772,6 +838,15 @@ test("a run that the page before this change saved goes on in the new order, and
   assert.deepEqual([open.status, open.cursor, open.versions.findIndex((v) => v.best)], ["done", 2, 2]);
 });
 
+test("a run of the live page (5 rounds) that waits in round 4 or 5 asks before it pays for more rounds", async () => {
+  for (const round of [4, 5]) {
+    const e = stubborn();
+    const { open, end } = await goesOn(savedBefore({ round, step: "sweep" }), e.fn);
+    assert.deepEqual([open.status, end.status, end.asking, end.round], ["paused", "paused", true, round]);
+    assert.equal(Math.max(...e.paid.map((x) => parseInt(x))), round);
+  }
+});
+
 // ------------------------------------------------------------------ the line before the start (Dec 31, 2026)
 
 test("the line says the share of the plan, or of what is left, and never an amount", () => {
@@ -779,13 +854,13 @@ test("the line says the share of the plan, or of what is left, and never an amou
   const credit = (left: number) => ({ left, plan: 0, planLeft: 0 });
   const M = 1_000_000;
   const said = (words: number, l: Parameters<typeof costLine>[1]) => costLine(words, l)?.replace("This text can use ", "").replace(" You can stop at any time and keep the last version.", "") ?? null;
-  assert.equal(said(700, plan(2 * M)), "up to about a fifth of your plan for this month.");
-  assert.equal(said(1000, plan(1.3 * M)), "up to about a third of your plan for this month.");
+  assert.equal(said(700, plan(2 * M)), "up to about a quarter of your plan for this month.");
+  assert.equal(said(1000, plan(1.3 * M)), "up to about half of your plan for this month.");
   assert.equal(said(700, plan(8 * M)), null, "under a tenth of what is left");
-  assert.equal(said(700, plan(8 * M, 7.3 * M)), "up to about half of what you have left.", "a small share of the plan, a large share of the rest");
-  assert.equal(said(700, plan(3 * M, 2.9 * M, 0.6 * M)), "up to about half of what you have left.", "the plan alone cannot pay for it");
-  assert.equal(said(700, credit(0.63 * M)), "up to about half of what you have left.");
-  assert.equal(said(700, credit(0.35 * M)), "nearly all of what you have left.");
+  assert.equal(said(700, plan(8 * M, 7.3 * M)), "up to about two thirds of what you have left.", "a small share of the plan, a large share of the rest");
+  assert.equal(said(700, plan(3 * M, 2.9 * M, 0.6 * M)), "up to about two thirds of what you have left.", "the plan alone cannot pay for it");
+  assert.equal(said(700, credit(0.63 * M)), "up to about two thirds of what you have left.");
+  assert.equal(said(700, credit(0.5 * M)), "nearly all of what you have left.");
   assert.equal(said(700, credit(0.3 * M)), "all that you have left.");
   assert.equal(said(700, credit(20 * M)), null);
   for (const none of [null, credit(0), credit(NaN)]) assert.equal(said(700, none), null);

@@ -2,15 +2,16 @@
 
 // The live humanizer run (docs/humanizer-steps.md). The client runs the schedule, one engine step per request:
 //
-//   for round = 1..5:
+//   for round = 1..10:
 //       if round == 1: styles
 //       sweep, repeated while (changed and ai_probability >= 0.2 and sweeps in this round < 6)
 //       scan (costs the person nothing)
 //       class == "human": review (Claude). No change: the run ends. A repair: scan again, and stop when class == "human"
-//       after round 3: ask the person "Go on?" (rounds 4 and 5 run only after "Go on")
-//   no round is left, or "Stop here": review the best version one time; after a repair, scan it again
+//       after round 3: ask the person "Go on?" (rounds 4 to 10 run only after "Go on")
+//   no round is left, or "Check the meaning, then stop": review the best version one time; after a repair, scan it again
 //
-// A run that ends gives a version with both checks. Every other version says that its meaning is not checked.
+// A run that ends gives a version with both checks. Every other version says that its meaning is not checked, also the
+// best version after "Stop now", which ends the run at the question with nothing more to pay.
 //
 // A text over the limit of one request runs the schedule for part 1, then part 2, and so on (humanizer-parts.ts).
 // Every version is the full document: the finished parts, the current part and the parts not started.
@@ -29,7 +30,8 @@ import { EngineError, type DocClass } from "./types";
 export type StepName = "styles" | "sweep" | "review" | "scan";
 export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 
-export const MAX_ROUNDS = 5;
+/** hz_core.py refuses a higher round. A round without the review costs little, and a long text can still pass after round 5. */
+export const MAX_ROUNDS = 10;
 /** After this round the person decides if the run goes on: few texts pass later, and each round is paid. */
 export const ASK_ROUND = 3;
 const MAX_SWEEPS = 6;
@@ -159,7 +161,7 @@ export interface HumanizerRun {
   /** the meaning check of the current text of the part, and the problems that it left. Missing: not checked. */
   meaning?: Meaning;
   lost?: string[];
-  /** The last review of the part runs: no round is left, or the person pressed "Stop here". */
+  /** The last review of the part runs: no round is left, or the person pressed "Check the meaning, then stop". */
   last?: "rounds" | "stop";
   /** The AI check comes before the review. Missing: a run of an older version (humanizer-kept.ts changes it). */
   checkFirst?: boolean;
@@ -190,8 +192,10 @@ export interface HumanizerRun {
   review?: ReviewNotes;
   /** Close was pressed: the scan shows again, and the versions are kept */
   closed?: boolean;
-  /** The part did not pass in ASK_ROUND rounds: the run is paused until "Go on" (playRun) or "Stop here" (stopHere). */
+  /** The part did not pass in ASK_ROUND rounds: the run is paused until the answer (playRun, stopHere or stopNow). */
   asking?: boolean;
+  /** "Go on" was the answer for the current part. Missing in a run of an older page, also after round 3: it asks too. */
+  goOn?: boolean;
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
@@ -504,7 +508,7 @@ function apply(ans: StepAnswer) {
       if (cls === "human") Object.assign(patch, meaning ? endPart(next, checked) : { step: "review" });
       else if (s.last) Object.assign(patch, endPart(next, patch.sure ?? s.sure ?? checked));
       else if (s.round >= MAX_ROUNDS) Object.assign(patch, lastReview(next, best, "rounds"));
-      else if (s.round === ASK_ROUND) Object.assign(patch, { status: "paused", pausing: false, asking: true } satisfies Partial<HumanizerRun>);
+      else if (s.round >= ASK_ROUND && !s.goOn) Object.assign(patch, { status: "paused", pausing: false, asking: true } satisfies Partial<HumanizerRun>);
       else Object.assign(patch, nextRound(s));
       break;
     }
@@ -541,7 +545,8 @@ function lastReview(s: HumanizerRun, kept: Checked, last: NonNullable<HumanizerR
   return { ...take(s, kept), step: "review", last, lastScan: { round, class: cls, ai_probability } };
 }
 
-/** The part ends with `kept`, which has both checks. After "Stop here" the parts after it do not run. */
+/** The part ends with `kept`, which has both checks (after "Stop now": maybe only the AI check). After a stop the parts
+ *  after it do not run. */
 function endPart(s: HumanizerRun, kept: Checked): Partial<HumanizerRun> {
   const { bodies, versions, cursor } = take(s, kept);
   const results = [...s.results, { class: kept.class, ai_probability: kept.ai_probability, lost: kept.lost, meaning: kept.meaning }];
@@ -549,7 +554,7 @@ function endPart(s: HumanizerRun, kept: Checked): Partial<HumanizerRun> {
   if (s.part < s.parts.length - 1) {
     if (s.last === "stop") return { bodies, versions, results, cursor: end, status: "stopped", outcome: "stopped" };
     // The meaning checklist and the best versions belong to one part.
-    const fresh = { points: undefined, review: undefined, best: null, sure: null, lost: undefined, meaning: undefined, last: undefined };
+    const fresh = { points: undefined, review: undefined, best: null, sure: null, lost: undefined, meaning: undefined, last: undefined, goOn: undefined };
     return { ...fresh, bodies, versions, results, cursor, part: s.part + 1, round: 1, step: "styles", sweep: 1 };
   }
   const passed = results.every((r) => r.class === "human");
@@ -581,16 +586,24 @@ export function playRun() {
     return;
   }
   if (s.status !== "paused" && s.status !== "error") return;
-  set({ status: "running", pausing: false, error: null, ...(s.asking ? { asking: false, ...nextRound(s) } : {}) });
+  set({ status: "running", pausing: false, error: null, ...(s.asking ? { asking: false, goOn: true, ...nextRound(s) } : {}) });
   void loop(s.id);
 }
 
-/** "Stop here" after ASK_ROUND rounds: the run ends as after the last round, with the last review of the best version. */
+/** "Check the meaning, then stop" after ASK_ROUND rounds: the run ends as after the last round, with the last review of
+ *  the best version. */
 export function stopHere() {
   const s = state;
   if (!s?.asking || !s.best) return;
   set({ status: "running", asking: false, error: null, ...lastReview(s, s.best, "stop") });
   void loop(s.id);
+}
+
+/** "Stop now" after ASK_ROUND rounds: the run ends with the best version as it is. Nothing more is paid. */
+export function stopNow() {
+  const s = state;
+  if (!s?.asking || !s.best) return;
+  set({ asking: false, error: null, ...endPart({ ...s, last: "stop" }, s.best) });
 }
 
 /** Stop: end the run now (the request in flight is dropped) and keep the versions. */
@@ -651,7 +664,7 @@ export function clearRuns() {
 
 // ---------------------------------------------------------------------------------------------------------------
 // Dev-only mock: localStorage["gpthero:mock-humanizer"] = "1" makes the run use scripted answers (1-2 s each,
-// a few words changed per step, human after round 2). "max": still AI after 5 rounds (round 3 is the best).
+// a few words changed per step, human after round 2). "max": still AI after the last round (round 3 is the best).
 // "fail": the first Claude review fails once (the "Try again" path). Never in production builds.
 
 function mockMode(): string | null {

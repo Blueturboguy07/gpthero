@@ -2,15 +2,16 @@
 
 import { HUMANIZER_MAX_WORDS, PART_TARGET_WORDS } from "./humanizer-parts";
 
-/** [words of one part, use]. One of ten runs uses more than this: 512 finished runs of Dec 23 to 31, 2026, calculated
- *  for the order "AI check first, then Claude" at the prices of Dec 31, 2026 (two times the list price). The unit is the one of the publik wallet (*_micros). Between two rows the
- *  use grows evenly. */
+/** [words of one part, use]. At most one of ten runs uses more than this: 512 finished runs of Dec 23 to 31, 2026,
+ *  calculated for the order "AI check first, then Claude" at the prices of Dec 31, 2026 (two times the list price). They had
+ *  5 rounds. Rounds 6 to 10 add at most 30 sweeps at 5.6 for each word (170 real sweeps of Dec 31, texts of 720 to 910
+ *  words). The unit is the one of the publik wallet (*_micros). Between two rows the use grows evenly. */
 const USE: [number, number][] = [
-  [100, 80_000],
-  [500, 250_000],
-  [700, 315_000],
-  [1000, 440_000],
-  [2500, 910_000],
+  [100, 100_000],
+  [500, 335_000],
+  [700, 435_000],
+  [1000, 610_000],
+  [2500, 1_335_000],
 ];
 
 /** What a person can still use, in the unit of the publik wallet. */

@@ -10,7 +10,6 @@ import { useHosted } from "@/components/publik/publik-provider";
 import { pct } from "@/lib/scan/analysis";
 import { getScan, startScan } from "@/lib/scan/store";
 import {
-  ASK_ROUND,
   MAX_ROUNDS,
   QUIET_CODES,
   closeRun,
@@ -21,6 +20,7 @@ import {
   sameText,
   selectVersion,
   stopHere,
+  stopNow,
   stopRun,
   undo,
   type HumanizerRun,
@@ -97,8 +97,9 @@ function stagesOf(run: HumanizerRun): Stage[] {
   }
   if (!checks.some((c) => c.label === CHECK_LABEL.scan)) checks.push({ key: "scan", label: CHECK_LABEL.scan, state: "pending" });
   if (!checks.some((c) => c.label === CHECK_LABEL.review)) {
-    const passed = ended && run.outcome !== "stopped";
-    checks.push({ key: "review", label: CHECK_LABEL.review, state: "pending", detail: passed ? "Not needed" : ended ? null : "When the text passes the AI check" });
+    // An ended part without a review: no word changed, an earlier round has it, or "Stop now" was pressed.
+    const end = run.results[run.part];
+    checks.push({ key: "review", label: CHECK_LABEL.review, state: "pending", detail: !ended ? "When the text passes the AI check" : end ? (end.meaning ? "Not needed" : "Not done") : null });
   }
 
   return [
@@ -135,7 +136,7 @@ function ScanDetail({ scan }: { scan: StepLog }) {
 }
 
 /** Said for each version, because a person can copy it: did Claude compare its meaning with the original? */
-export function meaningLine({ meaning, part }: Version): string {
+export function meaningLine({ meaning, part }: Pick<Version, "meaning" | "part">): string {
   const what = part === undefined ? "Meaning" : `Meaning of part ${part + 1}`;
   return meaning === "kept" ? `${what} checked by Claude` : meaning === "problem" ? `${what}: Claude found a problem` : `${what} not checked`;
 }
@@ -257,7 +258,7 @@ export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: s
   );
 }
 
-/** Five segments, one per round: done rounds show the AI chance of their check, the current one pulses. */
+/** One segment per round, five in a row: done rounds show the AI chance of their check, the current one pulses. */
 function RoundTrack({ run }: { run: HumanizerRun }) {
   const ended = run.status === "done" || run.status === "stopped";
   return (
@@ -382,30 +383,33 @@ function NowLine({ run }: { run: HumanizerRun }) {
   );
 }
 
-/** After round 3 the text still reads as AI: the person decides. The run waits, also after a reload. */
+/** After round 3 the text still reads as AI: the person decides, and each button says if it uses credit. The run waits,
+ *  also after a reload. */
 function GoOn({ run }: { run: HumanizerRun }) {
   const hosted = useHosted();
   const long = run.parts.length > 1;
-  const more = MAX_ROUNDS - ASK_ROUND;
+  const more = MAX_ROUNDS - run.round;
+  const pays = hosted ? "uses credit" : "";
+  const checked = !!run.best?.meaning;
+  const answer = (id: string, label: string, cost: string, onClick: () => void, variant: "dark" | "white") => (
+    <Button data-testid={id} variant={variant} size="md" className="w-full justify-between" onClick={onClick}>
+      {label} {cost ? <span className="text-[12px] font-normal">{cost}</span> : null}
+    </Button>
+  );
   return (
     <div data-testid="humanize-ask" role="status" className="rounded-lg bg-ai-75 px-3 py-3">
       <p className="text-[14px] font-semibold leading-5 text-ink">
-        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {ASK_ROUND} rounds. Go on?
+        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {run.round} rounds. Go on?
       </p>
       <p className="mt-1 text-[12px] leading-4 text-muted">
-        Up to {more} more rounds can run, and then Claude checks the meaning.{" "}
-        {run.best?.meaning
-          ? "If you stop, nothing more runs and all versions stay"
-          : `If you stop, Claude checks the best version now.${hosted ? " This check uses more credit than a round." : ""} All versions stay`}
+        {more > 1 ? `Up to ${more} more rounds` : "One more round"} can run, and a round can take a minute or more. Then Claude checks the meaning
+        {hosted ? ". This check uses more credit than a round" : ""}. If you stop, you get the best version{checked ? "" : ", with or without this check"}. All versions stay
         {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
       </p>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <Button data-testid="humanize-go-on" variant="dark" size="md" onClick={playRun}>
-          Go on
-        </Button>
-        <Button data-testid="humanize-stop-here" variant="white" size="md" onClick={stopHere}>
-          Stop here
-        </Button>
+      <div className="mt-3 flex flex-col gap-2">
+        {answer("humanize-go-on", "Go on", pays, playRun, "dark")}
+        {checked ? null : answer("humanize-stop-here", "Check the meaning, then stop", pays, stopHere, "white")}
+        {answer("humanize-stop-now", "Stop now", hosted ? "free" : "", stopNow, "white")}
       </div>
     </div>
   );
@@ -452,6 +456,8 @@ function EndResult({ run }: { run: HumanizerRun }) {
   // A text that reads as human can still have a meaning problem: it is named here, not only in the step list below.
   const unsure = run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : []));
   if (unsure.length) body += ` Check the meaning${long ? ` of ${partList(unsure).toLowerCase()}` : ""}: Claude still found a problem.`;
+  const open = run.results.findIndex((r) => !r.meaning);
+  if (open >= 0) body += ` ${meaningLine({ part: long ? open : undefined })}.`;
   return (
     <div
       data-testid="humanize-result"

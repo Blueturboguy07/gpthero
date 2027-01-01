@@ -502,7 +502,7 @@ def humanize(text: str) -> dict:
 
 # ---------------------------------------------------------------- review loop (humanize -> Claude edit -> scan)
 EDITOR_MODEL = os.environ.get("LITMUS_HUMANIZER_EDITOR", "anthropic/claude-sonnet-4-6")
-MAX_ROUNDS = 5
+MAX_ROUNDS = 10  # web/lib/scan/humanizer-run.ts has the same number. An older page sends 5 at most.
 ROUND_SECONDS = float(os.environ.get("LITMUS_HUMANIZER_ROUND_SECONDS", "100"))  # search time in one round
 EDITOR_SYSTEM = (
     "You are a careful copy editor. You get an ORIGINAL text and a REWRITE of it. The rewrite was made on purpose to "
