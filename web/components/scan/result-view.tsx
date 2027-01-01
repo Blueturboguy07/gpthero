@@ -146,8 +146,8 @@ export function ResultView({
     setCurrent(text);
     setSteps([]);
     setActiveMarkId(null);
-    // The colors belong to the result before. The open tab sets its own.
-    setMarks(tab === "ai" ? null : []);
+    // The AI colors belong to the result before. Another tab (plagiarism) keeps its own marks: the AI scan can end after it.
+    if (tab === "ai") setMarks(null);
   }
 
   // A humanizer run of this text: the document shows the selected version, read-only, without the old AI highlights.
