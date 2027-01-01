@@ -3,10 +3,11 @@
 import { useMemo, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronUp, Wand2 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { Button } from "@/components/ui/button";
 import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/humanizer-parts";
-import { engineStep, mockEnabled, mockStep, startRun, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { engineStep, mockEnabled, mockStep, reopenRun, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
 import type { DocClass } from "@/lib/scan/types";
-import { HumanizePanel } from "./humanize-panel";
+import { HumanizePanel, REPLACE_LINE } from "./humanize-panel";
 
 export interface HumanizeTarget {
   text: string;
@@ -44,13 +45,16 @@ function usePulse() {
  * The button starts a live humanizer run (lib/scan/humanizer-run.ts, docs/humanizer-steps.md): one engine step
  * per request (POST humanizer/step), each new version shows in the document pane. While the run exists, the live
  * panel replaces the button. At the end, "Scan this version" gives the selected version a normal scan at /scan.
- * `scanId` links that new scan to the one it came from.
+ * `scanId` links that new scan to the one it came from. After Close, the versions of this text stay one press away.
  */
 export function HumanizeButton(props: HumanizeTarget) {
   const run = useHumanizerRun();
   const pulse = usePulse();
   const parts = useMemo(() => humanizerParts(props.text), [props.text]);
-  if (run && run.original === props.text) return <HumanizePanel run={run} />;
+  if (run && run.original === props.text) {
+    const startNew = () => startHumanize(props);
+    return run.closed ? <KeptVersions run={run} onNew={startNew} /> : <HumanizePanel run={run} onNew={startNew} />;
+  }
 
   if (parts === null) {
     const words = humanizerWords(props.text);
@@ -84,6 +88,27 @@ export function HumanizeButton(props: HumanizeTarget) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/** After Close: the versions that exist, or a new rewrite. */
+function KeptVersions({ run, onNew }: { run: HumanizerRun; onNew: () => void }) {
+  const rewrites = run.versions.length - 1;
+  return (
+    <section data-testid="humanize-kept" aria-label="Humanizer" className="rounded-xl border border-line bg-white px-4 py-4">
+      <p className="text-[14px] font-semibold leading-5 text-ink">You already humanized this text</p>
+      <p className="mt-0.5 text-[12px] leading-4 text-muted">
+        {rewrites ? `${rewrites} version${rewrites === 1 ? " is" : "s are"} kept in this tab. ${REPLACE_LINE}` : "GPTHero found no better rewrite."}
+      </p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <Button data-testid="humanize-show-kept" variant="dark" size="md" onClick={reopenRun}>
+          Show the versions
+        </Button>
+        <Button data-testid="humanize-new" variant="white" size="md" onClick={onNew}>
+          Start a new rewrite
+        </Button>
+      </div>
+    </section>
   );
 }
 

@@ -15,7 +15,7 @@ import { NO_HIGHLIGHT, mayScroll, type FocusScroll } from "@/lib/scan/focus-scro
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
-import { clearRunFor, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { leaveRun, openRun, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import { changedRanges, changedWordCount } from "@/lib/scan/word-diff";
 import { AiTab, sentenceMarks } from "./ai-tab";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
@@ -142,14 +142,22 @@ export function ResultView({
 
   // A humanizer run of this text: the document shows the selected version, read-only, without the old AI highlights.
   const run = useHumanizerRun();
-  const hz = run && run.original === text ? run : null;
+  const kept = run && run.original === text ? run : null;
+  // Its panel is in the AI tab. Before a person sees that tab (the plagiarism page, a scan without an AI result), the
+  // document stays the scanned text: a kept version there would not fit the findings, and nothing could close it.
+  const [panelSeen, setPanelSeen] = useState(tab === "ai");
+  if (tab === "ai" && !panelSeen) setPanelSeen(true);
+  const hz = kept && !kept.closed && panelSeen && result ? kept : null;
   const hzText = hz ? hz.versions[hz.cursor].text : null;
   const hzPrev = hz && hz.cursor > 0 ? hz.versions[hz.cursor - 1].text : null;
   const hzLong = !!hz && hz.parts.length > 1;
   const hzRanges = useMemo(() => (hzText !== null && hzPrev !== null ? changedRanges(hzPrev, hzText, hzLong) : []), [hzText, hzPrev, hzLong]);
   const hzMarks = useMemo<Mark[]>(() => hzRanges.map(([start, end], i) => ({ start, end, color: DIFF_COLOR, id: `hz-${i}`, className: "animate-hz-flash" })), [hzRanges]);
-  // The run ends with the view of its text (leaving the page, or a new scan).
-  useEffect(() => () => clearRunFor(text), [text]);
+  // The kept run of this text comes back (a reload, or the same text again). Without its view a run waits.
+  useEffect(() => {
+    openRun(text);
+    return () => leaveRun(text);
+  }, [text]);
   const docText = hzText ?? current;
 
   const changed = current !== text;
@@ -256,7 +264,7 @@ export function ResultView({
   };
 
   const docClass = result?.document.class;
-  const dockClass = humanizeDock && status === "done" && !hz && (docClass === "ai" || docClass === "mixed") ? docClass : null;
+  const dockClass = humanizeDock && status === "done" && !kept && (docClass === "ai" || docClass === "mixed") ? docClass : null;
   // The dock starts the run; the live panel shows in the AI tab, so open it and bring the panel into view.
   const onDockStart = () => {
     switchTab("ai");

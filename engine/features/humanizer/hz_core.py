@@ -13,12 +13,13 @@ The LLM is the one from llm_provider (local Ollama, or publik API when hosted). 
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import os
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from llm_provider import chat, served_model
+from llm_provider import LLMError, chat, served_model
 
 from litmus_engine import combiner
 from litmus_engine import model as backend
@@ -83,6 +84,15 @@ def quick_score(text: str) -> dict:
     if c is None:
         return {"score": logit, "p": calibrate_doc(logit), "logit": logit, "key": logit}
     return {"score": c, "p": combiner.calibrate(c), "logit": logit, "key": c + LOGIT_WEIGHT * logit}
+
+
+def refusal(results) -> LLMError | None:
+    """The error to show, because "no better sentences" would be false: one that only the person can end (no credit, no
+    sign-in), or publik refused every call (busy). The web app waits then and does the same step again."""
+    errors = [r for r in results if isinstance(r, LLMError)]
+    if errors and len(errors) == len(results) and all(e.code == "llm_unavailable" for e in errors):
+        return errors[0]
+    return next((e for e in errors if e.code in ("insufficient_credit", "sign_in_required")), None)
 
 
 def better(a: dict, b: dict) -> bool:
@@ -373,11 +383,17 @@ def sweep_once(text: str, cur: dict | None = None, deadline: float | None = None
         if better(sc, cur) and (i not in best_by or better(sc, best_by[i][1])):
             best_by[i] = (c, sc)
     if not best_by:
-        if deadline is not None and deadline - time.time() < 45:
+        stop = refusal(got)
+        late = deadline is not None and deadline - time.time() < 45
+        if stop and (late or stop.code != "llm_unavailable"):  # busy: the whole-text rewrite can still get through
+            raise stop
+        if late:
             return {"text": text, "changed": False, "swaps": 0, "pushed": False, "after": cur, "passes": passes, "calls": calls}
         try:
             push = rewrite(text, "voice", temperature=1.0); calls += 1
-        except Exception:
+        except Exception as e:
+            if refusal([*got, e]):
+                raise
             push = ""
         if push and keeps_content(text, push):
             sc = quick_score(push); passes += 1
@@ -634,25 +650,86 @@ def repair_meaning(original: str, text: str, issues: list[dict]) -> str:
     return out if out and 0.8 * words(text) <= words(out) <= 1.3 * words(text) else text
 
 
+def new_review(points: list[dict] | None = None) -> dict:
+    """The notes of a review that has not started. They are plain JSON: the web app keeps them between two requests."""
+    return {"points": points or None, "text": None, "first": [], "check": None, "repaired": None, "passes": 0,
+            "stuck": False, "done": False}
+
+
+def review_next(original: str, text: str, w: dict) -> None:
+    """Do the next Claude call of the review and write the answer into the notes `w`: list the points, check, then
+    repair and check again. Each repair must leave fewer problems, or it is thrown away and the repair stops."""
+    if w["points"] is None:
+        w["points"] = meaning_points(original)
+        return
+    if w["check"] is None:
+        w["text"], w["check"] = text, check_meaning(original, text, w["points"])
+        w["first"] = [i["line"] for i in w["check"]["issues"]]
+    elif w["repaired"] is None:
+        repaired = repair_meaning(original, w["text"], w["check"]["issues"])
+        if repaired == w["text"]:
+            w["stuck"] = True
+        else:
+            w["repaired"] = repaired
+    else:
+        again = check_meaning(original, w["repaired"], w["points"])
+        if len(again["issues"]) >= len(w["check"]["issues"]):
+            w["stuck"] = True
+        else:
+            w["text"], w["check"], w["passes"] = w["repaired"], again, w["passes"] + 1
+        w["repaired"] = None
+    w["done"] = w["repaired"] is None and (not w["check"]["issues"] or w["stuck"] or w["passes"] >= REPAIR_PASSES)
+
+
+def review_result(text: str, w: dict) -> dict:
+    lost = [i["line"] for i in w["check"]["issues"]]
+    return {"text": w["text"], "changed": w["text"] != text, "points": w["points"], "total": w["check"]["total"],
+            "kept": w["check"]["kept"], "fixed": [x for x in w["first"] if x not in lost], "lost": lost, "found": len(w["first"])}
+
+
 def review_meaning(original: str, text: str, points: list[dict] | None = None) -> dict:
     """The review step: check; when the check finds problems, repair only those and check again; keep the better text."""
-    pts = points if points else meaning_points(original)
-    first = check_meaning(original, text, pts)
-    out, final = text, first
-    for _ in range(REPAIR_PASSES):  # each pass must leave fewer problems, or it is thrown away and the repair stops
-        if not final["issues"]:
-            break
-        repaired = repair_meaning(original, out, final["issues"])
-        if repaired == out:
-            break
-        again = check_meaning(original, repaired, pts)
-        if len(again["issues"]) >= len(final["issues"]):
-            break
-        out, final = repaired, again
-    left = {i["line"] for i in final["issues"]}
-    fixed = [i["line"] for i in first["issues"] if i["line"] not in left]
-    return {"text": out, "changed": out != text, "points": pts, "total": final["total"], "kept": final["kept"],
-            "fixed": fixed, "lost": [i["line"] for i in final["issues"]], "found": len(first["issues"])}
+    w = new_review(points)
+    while not w["done"]:
+        review_next(original, text, w)
+    return review_result(text, w)
+
+
+def own_points(points: list | None, original: str) -> list[dict] | None:
+    """The points that the web app sent back: only points of this original."""
+    pts = [{"point": str(p.get("point", ""))[:400], "quote": str(p.get("quote", ""))[:400]} for p in (points or [])[:40] if isinstance(p, dict)]
+    return [p for p in pts if p["point"] and _found(p["quote"], original)] or None
+
+
+def _review_key(original: str, text: str) -> str:
+    return hashlib.sha256(f"{original}\0{text}".encode("utf-8", "replace")).hexdigest()[:16]
+
+
+def pack_review(original: str, text: str, w: dict) -> dict:
+    """The notes for the web app. `key` names the texts that they belong to: the text under review, then its result."""
+    return {**w, "key": _review_key(original, w["text"] if w["done"] else text)}
+
+
+def load_review(sent: dict, original: str, text: str, points: list[dict] | None) -> dict:
+    """The notes that the web app sent back, or a new review when they belong to another text.
+    When a finished review comes back, no sentence changed since then: its last check is the first check of this review."""
+    def check(c):
+        return {"total": int(c["total"]), "kept": int(c["kept"]), "issues": [
+            {**{k: str(i.get(k) or "") for k in ("point", "quote", "source")}, "kind": str(i["kind"]), "line": str(i["line"])}
+            for i in c["issues"][:200]]}
+    try:
+        if sent.get("key") != _review_key(original, text):
+            return new_review(points)
+        w = {**new_review(), "points": None if sent["points"] is None else own_points(sent["points"], original) or [],
+             "passes": int(sent["passes"]), "stuck": sent["stuck"] is True, "done": sent["done"] is True}
+        if sent["check"]:
+            w.update(text=str(sent["text"]), check=check(sent["check"]), first=[str(x) for x in sent["first"][:200]])
+            w["repaired"] = str(sent["repaired"]) if sent["repaired"] else None
+        if w["done"]:
+            w.update(first=[i["line"] for i in w["check"]["issues"]], passes=0, done=not w["check"]["issues"] or w["stuck"])
+        return w
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return new_review(points)
 
 
 def full_scan(text: str) -> dict:
@@ -715,7 +792,7 @@ def _by_parts(text: str, fn, timeout: float | None = None, size: int = PART_WORD
     return out, todo, res, parts
 
 
-def run_step(original: str, text: str, step: str, round_no: int = 1, points: list[dict] | None = None) -> dict:
+def run_step(original: str, text: str, step: str, round_no: int = 1, points: list[dict] | None = None, review: dict | None = None) -> dict:
     t0 = time.time()
     base = {"step": step, "round": round_no}
     if step == "styles":
@@ -738,12 +815,25 @@ def run_step(original: str, text: str, step: str, round_no: int = 1, points: lis
                 out[k] = r["text"]; swaps += max(1, r["swaps"])
         new = join_parts(parts, out)
         changed = swaps > 0
+        if not changed and refusal(res):
+            raise refusal(res)
         return {**base, "text": new if changed else text, "changed": changed, "swaps": swaps,
                 "ai_probability": round(quick_score(new if changed else text)["p"], 4), "seconds": round(time.time() - t0, 2)}
     if step == "review":
-        e = review_meaning(original, text, points)
+        if review is None:
+            e, notes = review_meaning(original, text, points), {}
+        else:
+            # One Claude call for each request. The web app sends the notes back, so a busy answer, a lost connection or
+            # an empty balance in the middle of a review never pays for the finished calls again.
+            w = load_review(review, original, text, points)
+            if not w["done"]:
+                review_next(original, text, w)
+            notes = {"review": pack_review(original, text, w)}
+            if not w["done"]:
+                return {**base, "text": text, "changed": False, "partial": True, **notes, "seconds": round(time.time() - t0, 2)}
+            e = review_result(text, w)
         return {**base, "text": e["text"], "changed": e["changed"], "lost": e["lost"], "fixed": e["fixed"],
-                "points_total": e["total"], "points_kept": e["kept"], "points": e["points"], "seconds": round(time.time() - t0, 2)}
+                "points_total": e["total"], "points_kept": e["kept"], "points": e["points"], **notes, "seconds": round(time.time() - t0, 2)}
     if step == "scan":
         return {**base, "text": text, **full_scan(text), "seconds": round(time.time() - t0, 2)}
     raise ValueError(f"unknown step {step}")

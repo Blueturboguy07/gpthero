@@ -1,4 +1,5 @@
 """Humanizer core without an LLM and without the model: the text pieces, the content guard and the search loop."""
+import json
 import sys
 from pathlib import Path
 
@@ -150,3 +151,157 @@ def test_review_keeps_the_repair_only_when_it_leaves_fewer_problems(monkeypatch)
     monkeypatch.setattr(hz_core, "chat", worse)
     r = hz_core.review_meaning(TEXT, broken, POINTS)
     assert r["text"] == broken and r["fixed"] == [] and r["lost"] == ["The number 12 is missing."]
+
+
+# ---------------------------------------------------------------- no Claude call is paid two times (Dec 31, 2026)
+def _review_model(monkeypatch, repairs, fail=()):
+    """Claude for run_step("review"): `repairs` are the texts of the repair calls, one after the other. The calls with a
+    number in `fail` are refused (publik is busy). Returns the kinds of the calls that were paid."""
+    from llm_provider import LLMError
+    paid, seen, left = [], [0], list(repairs)
+    def fake(messages, **k):
+        seen[0] += 1
+        if seen[0] in fail:
+            raise LLMError("llm_unavailable", "busy", 503)
+        kind = {"You list": "points", "You comp": "check"}.get(messages[0]["content"][:8], "repair")
+        paid.append(kind)
+        if kind == "repair":
+            return _J(content=f"<text>\n{left.pop(0) if len(left) > 1 else left[0]}\n</text>")
+        return _J({"points": POINTS if kind == "points" else [], "unclear": []})
+    monkeypatch.setattr(hz_core, "chat", fake)
+    return paid
+
+
+def _review_like_the_web_app(text, points=None, review=None):
+    """One request for each Claude call. A busy answer: the same request again, with the notes of the last answer."""
+    review, busy = review or {}, 0
+    for _ in range(30):
+        try:
+            a = hz_core.run_step(TEXT, text, "review", 1, points, json.loads(json.dumps(review)))
+        except hz_core.LLMError:
+            busy += 1
+            continue
+        review = a["review"]
+        if not a.get("partial"):
+            return a, busy
+    raise AssertionError("the review does not end")
+
+
+BROKEN = TEXT.replace("12 buses", "some buses").replace("3 bridges", "bridges")
+HALF = TEXT.replace("3 bridges", "bridges")
+
+
+def test_a_review_in_single_calls_is_the_same_review(monkeypatch):
+    paid = _review_model(monkeypatch, [HALF, TEXT])
+    whole, n = hz_core.run_step(TEXT, BROKEN, "review"), len(paid)
+    paid = _review_model(monkeypatch, [HALF, TEXT])
+    single, _ = _review_like_the_web_app(BROKEN)
+    assert paid == ["points", "check", "repair", "check", "repair", "check"] and n == 6
+    for k in ("text", "changed", "lost", "fixed", "points", "points_total", "points_kept"):
+        assert single[k] == whole[k], k
+    assert "review" not in whole  # an old page gets the answer that it knows
+
+
+def test_a_busy_answer_does_not_start_the_review_again(monkeypatch):
+    # Busy: the first repair three times, then a check (it tries once more by itself before the app sees the error).
+    paid = _review_model(monkeypatch, [HALF, TEXT], fail=(3, 4, 5, 7, 8))
+    a, busy = _review_like_the_web_app(BROKEN)
+    assert busy == 4 and a["text"] == TEXT
+    assert paid == ["points", "check", "repair", "check", "repair", "check"]
+
+
+def test_the_same_text_is_not_reviewed_again(monkeypatch):
+    paid = _review_model(monkeypatch, [HALF, TEXT])
+    first, _ = _review_like_the_web_app(BROKEN)
+    paid.clear()
+    again, _ = _review_like_the_web_app(first["text"], first["points"], first["review"])
+    assert paid == [] and again["text"] == TEXT and again["lost"] == [] and again["points_kept"] == 3
+    # A repair that did not help is not asked again. (Temperature 0: the answer is the same.)
+    paid = _review_model(monkeypatch, [BROKEN.replace("budget", "plan")])
+    first, _ = _review_like_the_web_app(BROKEN)
+    assert paid == ["points", "check", "repair", "check"] and first["text"] == BROKEN
+    again, _ = _review_like_the_web_app(BROKEN, first["points"], first["review"])
+    assert len(paid) == 4 and again["lost"] == first["lost"] == ["The number 12 is missing.", "The number 3 is missing."]
+    # Another text gets a full review, with the same points.
+    paid.clear()
+    _review_like_the_web_app(HALF, first["points"], first["review"])
+    assert paid[0] == "check"
+
+
+def test_a_repair_that_was_not_tried_yet_still_runs(monkeypatch):
+    monkeypatch.setattr(hz_core, "REPAIR_PASSES", 1)
+    paid = _review_model(monkeypatch, [HALF])
+    first, _ = _review_like_the_web_app(BROKEN)
+    assert first["text"] == HALF and first["lost"]
+    paid = _review_model(monkeypatch, [TEXT])
+    again, _ = _review_like_the_web_app(HALF, first["points"], first["review"])
+    assert paid == ["repair", "check"] and again["text"] == TEXT  # only the check that exists is saved
+
+
+def test_notes_of_another_text_or_shape_start_a_new_review(monkeypatch):
+    key = hz_core._review_key(TEXT, TEXT)
+    for sent in ({"key": "x"}, {"key": key}, {"key": key, "points": 3, "passes": "a"}, {"key": key, "points": None, "passes": 0, "stuck": 0, "done": 0, "check": {"issues": 1}}):
+        paid = _review_model(monkeypatch, [TEXT])
+        a, _ = _review_like_the_web_app(TEXT, POINTS, sent)
+        assert paid == ["check"] and a["text"] == TEXT
+
+
+def test_no_credit_in_a_sweep_is_an_error_and_not_no_better_sentences(monkeypatch):
+    import pytest
+    from llm_provider import LLMError
+    text = " ".join(f"Sentence number {i} is long enough to be rewritten by the model here." for i in range(20))
+    monkeypatch.setattr(hz_core, "quick_score", lambda t: {"score": 1.0, "p": 0.9, "logit": 1.0, "key": 1.0 - t.count("better")})
+    monkeypatch.setattr(hz_core, "score_many", lambda ts: [hz_core.quick_score(t) for t in ts])
+    monkeypatch.setattr(hz_core.backend, "score_logits", lambda ts: [1.0] * len(ts))
+    calls = []
+    def poor(answers):
+        calls.clear()
+        def fake(messages, **k):
+            calls.append(1)
+            if len(calls) > answers:
+                raise LLMError("insufficient_credit", "no credit", 402)
+            return _J({"items": [{"n": 1, "rewrites": ["This is a better sentence that the model made for us."]}]})
+        monkeypatch.setattr(hz_core, "chat", fake)
+    poor(0)
+    with pytest.raises(LLMError) as e:
+        hz_core.run_step(text, text, "sweep")
+    assert e.value.code == "insufficient_credit"
+    poor(1)  # the sentence that was paid is kept; the next step says it
+    assert hz_core.run_step(text, text, "sweep")["swaps"] == 1
+
+
+def test_a_sweep_that_publik_refused_is_busy_and_not_no_better_sentences(monkeypatch):
+    # Else the run goes on, and the person pays for a Claude review of a text that no sweep improved.
+    import pytest
+    from llm_provider import LLMError
+    text = " ".join(f"Sentence number {i} is long enough to be rewritten by the model here." for i in range(20))
+    monkeypatch.setattr(hz_core, "quick_score", lambda t: {"score": 1.0, "p": 0.9, "logit": 1.0, "key": 1.0})
+    monkeypatch.setattr(hz_core, "score_many", lambda ts: [hz_core.quick_score(t) for t in ts])
+    monkeypatch.setattr(hz_core.backend, "score_logits", lambda ts: [1.0] * len(ts))
+    seen = []
+    def fake(answers):
+        seen.clear()
+        def chat(messages, **k):
+            seen.append(1)
+            if len(seen) > answers:
+                raise LLMError("llm_unavailable", "busy", 503)
+            return _J({"items": []})
+        monkeypatch.setattr(hz_core, "chat", chat)
+    fake(0)
+    with pytest.raises(LLMError) as e:
+        hz_core.run_step(text, text, "sweep")
+    assert e.value.code == "llm_unavailable"
+    fake(1)  # one call was answered: the sweep ends as before
+    assert hz_core.run_step(text, text, "sweep")["changed"] is False
+
+
+def test_a_long_text_in_another_script_does_not_start_again(monkeypatch):
+    # Points need Latin letters or digits in the quote, so this text has none: the empty list must stay known.
+    text = "Город утвердил новый бюджет во вторник, и 3 моста получат ремонт. " * 700
+    calls = []
+    monkeypatch.setattr(hz_core, "chat", lambda m, **k: calls.append(1) or _J({"points": [{"point": "x", "quote": "Город утвердил"}]}))
+    review = {}
+    for _ in range(4):
+        a = hz_core.run_step(text, text, "review", 1, None, json.loads(json.dumps(review)))
+        review = a["review"]
+    assert len(calls) == 1 and not a.get("partial")
