@@ -252,7 +252,8 @@ ALT_SYSTEM = (
 _CLOSE = "\"')\\]\u201d\u2019\u201c\u2018\u00bb\u00ab\u203a\u2039"
 _OPEN = "\"'(\\[\u201c\u2018\u201e\u201a\u00ab\u2039"
 _CLOSERS = rf"(?:[{_CLOSE}]|[ \u00a0\u202f][\u00bb\u203a](?=\s))"
-_START = rf"[A-Z{_OPEN}]|[\u00bb\u203a](?=\S)"
+# \u201d opens a quotation in Swedish and Finnish. In English a space and a letter never stand around it.
+_START = rf"[A-Z{_OPEN}]|[\u00bb\u203a](?=\S)|\u201d(?=[A-Z\u00c0-\u00d6\u00d8-\u00de])"
 # "e.g. “candy”" goes on: after a dot, one of these marks before a small letter starts no sentence.
 _GOES_ON = r"(?<=\.)[^\S\n]+[\u201c\u2018\u201e\u201a\u00ab\u2039\u00bb\u203a]\s?[a-z\u00df-\u00f6\u00f8-\u00ff\u0153]"
 _SENT = re.compile(rf"(?!{_GOES_ON})(?<=[.!?])\s+(?={_START})|(?<=[.!?\u2026]){_CLOSERS}+\s+(?={_START}|[\u00c0-\u00d6\u00d8-\u00de\u0152\u00a1\u00bf])")
