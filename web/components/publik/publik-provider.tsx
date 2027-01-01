@@ -5,10 +5,11 @@
 //   usePublik()     {hosted, state, hasPlan, left, signIn(), getPlan(), refresh(), requireSignIn()}
 //   useHosted()     the flag alone
 //   <PublikGate>    a centered "Sign in with publik" card in place of its children until the person signed in
-//   The notice      "Get a plan" after a 402, or "publik is not reachable" with Retry (lib/publik/client.ts)
+//   The notice      "Get a plan" after a 402, "publik is not reachable" with Retry, or a sign-out that did not work
+//                   (lib/publik/client.ts)
 
 import { BugButton } from "@/components/report/bug-button";
-import { useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Spinner } from "@/components/ui/spinner";
@@ -22,6 +23,7 @@ import {
   refresh,
   requireSignIn,
   signIn,
+  signOut,
   subscribe,
   type PublikSnapshot,
 } from "@/lib/publik/client";
@@ -58,6 +60,7 @@ export function useHosted(): boolean {
 function PublikNotice() {
   const s = useSnapshot();
   const n = s.notice;
+  const [busy, setBusy] = useState(false);
   return (
     <Modal open={!!n} onClose={dismissNotice} labelledBy="publik-notice-title" showClose width={440}>
       {n?.kind === "plan" ? (
@@ -85,6 +88,28 @@ function PublikNotice() {
             }}
           >
             Retry
+          </Button>
+        </div>
+      ) : n?.kind === "still_signed_in" ? (
+        <div className="flex flex-col items-center text-center" data-testid="publik-still-signed-in">
+          <h2 id="publik-notice-title" className="text-[18px] font-semibold leading-7 text-ink">
+            You are still signed in
+          </h2>
+          <p className="mt-2 text-[14px] leading-6 text-muted">
+            GPTHero did not answer, so the sign-out did not work. The scans and the rewrites in your open tabs are deleted. Check your connection and try again.
+          </p>
+          <Button
+            variant="dark"
+            size="md"
+            className="mt-5"
+            loading={busy}
+            onClick={async () => {
+              setBusy(true);
+              await signOut();
+              setBusy(false);
+            }}
+          >
+            Try again
           </Button>
         </div>
       ) : null}

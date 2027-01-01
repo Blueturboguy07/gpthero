@@ -5,6 +5,7 @@
 // new sign-in record. At the press, a tab forgets everything. At "done" each tab, also the one with the button, loads
 // again and shows the signed-out page (a tab that loads earlier makes a second record, and then a sign-in with the first
 // one does not count). Work that no store knows (a list of papers) ends with the page.
+// "<id> failed": the sign-out did not reach the server, so the person is still signed in and each tab goes on.
 // A tab looks at the mark when it changes, when the tab wakes up, before each request that costs credit or stores a text,
 // and when the page loads. The sessionStorage of a tab holds the last mark that it followed. A sign-in writes no mark, so
 // it clears nothing.
@@ -16,7 +17,7 @@ const TEXTS = "litmus:";
 const stores = new Set<() => void>();
 let watching = false;
 let seen: string | undefined;
-/** The person of this page signed out: the page only waits to load again. */
+/** The person of this page signs out: the page only waits to load again. */
 let gone = false;
 let loading = false;
 
@@ -54,16 +55,17 @@ export function lookForSignOut() {
     if (!id) return;
     if (id !== seen) {
       seen = id;
-      gone = true;
+      gone = done !== "failed";
       // "Back" can show a page that the browser kept since before the sign-out in this same tab. What the tab stores now
       // is of the time after it.
       if (sessionStorage.getItem(KEY) !== id) {
         forgetAll();
         window.stop();
       }
-      if (!done) setTimeout(load, 15_000); // the tab with the button can close before "done"
+      if (!done) setTimeout(() => seen === id && load(), 15_000); // the tab with the button can close before "done"
     }
-    if (done) load();
+    if (done === "failed") gone = false;
+    else if (done) load();
   } catch {
     /* storage is blocked */
   }
@@ -81,8 +83,8 @@ function load() {
   loading = gone;
 }
 
-/** The button was pressed in this tab. Call the answer when this browser has its new sign-in record. */
-export function startSignOut(): () => void {
+/** The button was pressed in this tab. Call the answer when this browser has its new sign-in record, or with "failed". */
+export function startSignOut(): (end: "done" | "failed") => void {
   const id = Date.now().toString(36);
   seen = id;
   gone = true;
@@ -101,8 +103,9 @@ export function startSignOut(): () => void {
   }
   window.stop();
   tell(id);
-  return () => {
-    tell(`${id} done`);
-    load();
+  return (end) => {
+    tell(`${id} ${end}`);
+    if (end === "failed") gone = false;
+    else load();
   };
 }

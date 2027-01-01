@@ -12,7 +12,8 @@ export type PublikState = "loading" | "claimed" | "sign_in" | "unreachable";
 
 export type PublikNotice =
   | { kind: "plan"; message: string }
-  | { kind: "unreachable"; message: string };
+  | { kind: "unreachable"; message: string }
+  | { kind: "still_signed_in" };
 
 export interface PublikSnapshot {
   hosted: boolean;
@@ -266,11 +267,17 @@ export function handlePublikError(status: number, code: string | undefined, mess
   return false;
 }
 
-/** Sign out of publik in this browser: clears the two cookies, and the texts and rewrites in every open tab. */
+/** Sign out of publik in this browser: clears the two cookies, and the texts and rewrites in every open tab. Only the
+ *  server can clear the cookies: with no answer the person is still signed in, and the page says so. */
 export async function signOut(): Promise<void> {
-  const done = startSignOut();
-  await fetch("/api/publik/signout", { method: "POST", credentials: "same-origin" }).catch(() => null);
+  const end = startSignOut();
+  const ok = await fetch("/api/publik/signout", { method: "POST", credentials: "same-origin" }).then((r) => r.ok, () => false);
+  if (!ok) {
+    end("failed");
+    update({ notice: { kind: "still_signed_in" } });
+    return;
+  }
   update({ state: "loading", left: null });
   await refresh();
-  done();
+  end("done");
 }
