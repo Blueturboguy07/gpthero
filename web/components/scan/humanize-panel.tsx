@@ -393,8 +393,10 @@ function GoOn({ run }: { run: HumanizerRun }) {
         {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {ASK_ROUND} rounds. Go on?
       </p>
       <p className="mt-1 text-[12px] leading-4 text-muted">
-        Up to {more} more rounds can run{hosted ? ", and each one costs about as much as a round before" : ""}. If you stop,{" "}
-        {run.best?.meaning ? "" : `Claude checks the meaning of the best version one time${hosted ? ", which also uses credit" : ""}, and `}all versions stay
+        Up to {more} more rounds can run, and then Claude checks the meaning.{" "}
+        {run.best?.meaning
+          ? "If you stop, nothing more runs and all versions stay"
+          : `If you stop, Claude checks the best version now.${hosted ? " This check uses more credit than a round." : ""} All versions stay`}
         {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -447,9 +449,9 @@ function EndResult({ run }: { run: HumanizerRun }) {
     title = long ? `Stopped in part ${run.part + 1} of ${run.parts.length}` : `Stopped in round ${run.round}`;
     body = `${plural(rewrites, "version")} kept. Select one, then scan it.`;
   }
-  // The step list shows the last part only, so a meaning problem of an earlier part is named here.
-  const unsure = long ? run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : [])) : [];
-  if (unsure.length) body += ` Check the meaning of ${partList(unsure).toLowerCase()}: the review still found a problem.`;
+  // A text that reads as human can still have a meaning problem: it is named here, not only in the step list below.
+  const unsure = run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : []));
+  if (unsure.length) body += ` Check the meaning${long ? ` of ${partList(unsure).toLowerCase()}` : ""}: Claude still found a problem.`;
   return (
     <div
       data-testid="humanize-result"

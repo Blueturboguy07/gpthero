@@ -156,6 +156,25 @@ test("each version that a person can copy says if Claude checked its meaning", a
   assert.doesNotMatch(page(), /Meaning (not )?checked/, "the original needs no check");
 });
 
+test("the question after round 3 says what each answer pays, and the end names a problem that Claude did not repair", async () => {
+  // Never passes. Claude finds a problem in the best version and cannot repair it.
+  const stepFn = async (req) => {
+    if (req.step === "scan") return { ...req, class: "ai", ai_probability: 0.8 };
+    if (req.step === "review") return { ...req, changed: false, lost: ["Missing: the price"], points_total: 8, points_kept: 7 };
+    return { ...req, text: `${req.text} ${req.round}`, changed: true, ai_probability: 0.1 };
+  };
+  run.humanize({ original: "asking words", stepFn });
+  const settled = async () => {
+    while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
+    return html(createElement(HumanizePanel, { run: run.getRun(), cost: null, onNew: () => {} })).replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  };
+  const asked = await settled();
+  assert.match(asked, /Up to 2 more rounds can run, and then Claude checks the meaning\. If you stop, Claude checks the best version now\./);
+  assert.doesNotMatch(asked, /as much as a round/, "the check costs much more than a round");
+  run.stopHere();
+  assert.match(await settled(), /Check the meaning: Claude still found a problem\./);
+});
+
 test("Scan this version: the way back to the versions costs nothing, also after a reload and a re-scan", async () => {
   await store.startScan({ text: "the original", title: "first" });
   const original = store.getScan();
