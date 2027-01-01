@@ -612,13 +612,18 @@ export function stopNow() {
   set({ asking: false, error: null, ...endPart({ ...s, last: "stop" }, s.best) });
 }
 
-/** Stop: end the run now (the request in flight is dropped) and keep the versions. */
+/** Stop: end the run now (the request in flight is dropped) and keep the versions. As after "Stop now", the person gets the
+ *  best version with an AI check. The newest one stays when its AI estimate is lower, or when Claude just repaired it. */
 export function stopRun() {
   const s = state;
   if (!s || s.status === "done" || s.status === "stopped") return;
   controller?.abort();
   controller = null;
-  set({ status: "stopped", outcome: "stopped", inFlight: false, waiting: false, pausing: false, stepStartedAt: null });
+  const newest = s.versions[s.versions.length - 1];
+  const { best } = s;
+  const end = best && (newest.ai_probability ?? newest.quick ?? 0) >= best.ai_probability ? take(s, best) : null;
+  if (end) end.versions = end.versions.map((v, i) => (i && i === end.versions.length - 1 && (v.part ?? s.part) === s.part ? { ...v, best: true } : v));
+  set({ ...end, status: "stopped", outcome: "stopped", inFlight: false, waiting: false, pausing: false, stepStartedAt: null });
 }
 
 export function selectVersion(i: number) {
