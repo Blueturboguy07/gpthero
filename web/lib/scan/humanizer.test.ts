@@ -644,6 +644,31 @@ test("Stop now pays nothing: the run ends with the best version, which says that
   clearRuns();
 });
 
+test("Stop after the question: the best version is selected, unless the newest one has a lower AI estimate", async () => {
+  for (const [estimate, want] of [[0.85, "Best version (round 2)"], [0.3, "Round 5 · sweep 1"]] as const) {
+    tab();
+    clearRuns();
+    const e = stubborn();
+    const fn: StepFn = async (req, signal) => {
+      if (req.round === 5 && req.text.includes("stop")) return new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new DOMException("x", "AbortError"))));
+      const ans = await e.fn(req, signal);
+      return req.round === 5 && req.step === "sweep" ? { ...ans, text: `${ans.text} stop`, ai_probability: estimate } : ans;
+    };
+    startRun({ original: block(120), stepFn: fn });
+    await settled();
+    playRun();
+    await new Promise((r) => setTimeout(r, 20));
+    const open = getRun()!;
+    assert.deepEqual([open.round, open.step, open.best?.ai_probability], [5, "sweep", 0.6]);
+    stopRun();
+    const s = getRun()!;
+    const end = s.versions[s.cursor];
+    assert.deepEqual([s.status, s.outcome, end.label, end.ai_probability, end.best], ["stopped", "stopped", want, want[0] === "B" ? 0.6 : undefined, want[0] === "B" || undefined]);
+    assert.ok(s.versions.some((v) => v.label === "Round 5 · sweep 1"), "the newest version stays in the list");
+    clearRuns();
+  }
+});
+
 test("Stop now in part 2 of a long text: the best version of that part, and the parts after it do not change", async () => {
   tab();
   clearRuns();
