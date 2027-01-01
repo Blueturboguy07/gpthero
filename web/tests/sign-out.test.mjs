@@ -210,3 +210,26 @@ test("the tab with the button closes before the end: the other tabs load again b
   later();
   assert.deepEqual(other.loads, ["/scan"]);
 });
+
+test("a sign-out that did not reach the server says so: the person is still signed in, every tab goes on, and the button works again", async () => {
+  const other = await busyTab();
+  const first = await busyTab();
+  const answer = first.answer;
+  for (const fault of [() => Promise.reject(new TypeError("no connection")), async () => Response.json({}, { status: 503 })]) {
+    first.answer = async (url, init) => (url.endsWith("/signout") ? fault() : answer(url, init));
+    first.as();
+    await first.publik.signOut();
+    assert.deepEqual([first.publik.getSnapshot().notice?.kind, first.loads, texts(first)], ["still_signed_in", [], []]);
+    assert.ok(await first.engine.engineFetch("writing-studio/review", { json: { text: "x" } }), "the tab is not blocked");
+    other.wake("storage");
+    later();
+    assert.deepEqual(other.loads, [], "a page that loads again with no connection is an error page");
+    assert.ok(await other.engine.engineFetch("writing-studio/review", { json: { text: "x" } }));
+    first.as();
+    await tick(); // the next press has its own time
+  }
+  first.answer = answer;
+  await first.publik.signOut();
+  other.wake("storage");
+  assert.deepEqual([first.loads, other.loads], [["/scan"], ["/scan"]]);
+});
