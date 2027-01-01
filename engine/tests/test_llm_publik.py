@@ -177,6 +177,20 @@ def test_unreachable_and_busy(publik, monkeypatch):
     assert e.value.code == "llm_unavailable" and e.value.status == 503
 
 
+def test_the_daily_limit_is_not_busy(publik):
+    """2026-12-31: at the daily limit the page said "busy, try again in a minute" until midnight UTC."""
+    mode(chat="429")
+    with pytest.raises(publik.LLMError) as e:
+        publik.chat([{"role": "user", "content": "hi"}])
+    assert e.value.code == "daily_cap_reached" and e.value.status == 429 and "midnight UTC" in e.value.message
+    with pytest.raises(publik.LLMError) as e:
+        next(publik.chat([{"role": "user", "content": "hi"}], stream=True))
+    assert e.value.code == "daily_cap_reached"
+    # any other 429 (too many calls in a minute) is still busy
+    err = publik._publik_error(429, b'{"error": {"type": "rate_limit_exceeded", "message": "slow down"}}', KEY)
+    assert err.code == "llm_unavailable" and err.status == 503
+
+
 def test_key_never_in_errors_or_logs(publik, caplog, monkeypatch):
     caplog.set_level(logging.DEBUG)
     errors = []

@@ -303,12 +303,12 @@ def _renumber(expl: str, new_pos: dict[int, int]) -> str:
 def check_claims(text: str, deadline_s: float = 110.0) -> dict:
     t0 = time.monotonic()
     notes = []
-    chat, LLMError = _llm()
+    from llm_provider import REFUSALS, LLMError
     try:
         claims = extract_claims(text, allow_fallback=True)
     except LLMError as e:
-        if e.code in ("insufficient_credit", "sign_in_required"):
-            raise  # hosted version: the person must sign in or get a plan; the web app shows that
+        if e.code in REFUSALS:
+            raise  # hosted version: no credit, no sign-in or the daily limit; the web app shows that
         claims = []
         notes.append("The local language model did not answer, so no claims were extracted.")
     bib = refs.find_bibliography(text)

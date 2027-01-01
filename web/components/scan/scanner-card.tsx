@@ -172,9 +172,9 @@ export function ScannerCard({
       setBusy(false);
       // A publik answer (no credit, sign-in needed) already shows its own notice (lib/publik/client.ts).
       const publikCode = ["insufficient_credit", "sign_in_required", "publik_unreachable"].includes(rec.error?.code ?? "");
-      if (!publikCode)
+      if (rec.error?.code === "insufficient_credit" || rec.error?.code === "daily_cap_reached") setError(rec.error.message);
+      else if (!publikCode)
         toast({ kind: "error", message: rec.error?.message || "The scan failed.", action: { label: "Try again", onClick: () => void scan() } });
-      else if (rec.error?.code === "insufficient_credit") setError(rec.error.message);
       return;
     }
     router.push(resultHref);

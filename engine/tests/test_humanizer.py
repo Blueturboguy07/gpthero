@@ -248,8 +248,8 @@ def test_notes_of_another_text_or_shape_start_a_new_review(monkeypatch):
         assert paid == ["check"] and a["text"] == TEXT
 
 
-def test_no_credit_in_a_sweep_is_an_error_and_not_no_better_sentences(monkeypatch):
-    import pytest
+@pytest.mark.parametrize("code", ["insufficient_credit", "daily_cap_reached"])
+def test_no_credit_in_a_sweep_is_an_error_and_not_no_better_sentences(monkeypatch, code):
     from llm_provider import LLMError
     text = " ".join(f"Sentence number {i} is long enough to be rewritten by the model here." for i in range(20))
     monkeypatch.setattr(hz_core, "quick_score", lambda t: {"score": 1.0, "p": 0.9, "logit": 1.0, "key": 1.0 - t.count("better")})
@@ -261,13 +261,13 @@ def test_no_credit_in_a_sweep_is_an_error_and_not_no_better_sentences(monkeypatc
         def fake(messages, **k):
             calls.append(1)
             if len(calls) > answers:
-                raise LLMError("insufficient_credit", "no credit", 402)
+                raise LLMError(code, "no credit", 402)
             return _J({"items": [{"n": 1, "rewrites": ["This is a better sentence that the model made for us."]}]})
         monkeypatch.setattr(hz_core, "chat", fake)
     poor(0)
     with pytest.raises(LLMError) as e:
         hz_core.run_step(text, text, "sweep")
-    assert e.value.code == "insufficient_credit"
+    assert e.value.code == code
     poor(1)  # the sentence that was paid is kept; the next step says it
     assert hz_core.run_step(text, text, "sweep")["swaps"] == 1
 

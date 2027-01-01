@@ -2,7 +2,7 @@
 
 // Browser client for the writing-studio engine router (/api/engine/writing-studio/* -> /v1/writing-studio/*).
 
-import { ENGINE_BASE, engineFetch, gateAction, loadedFeatures, reportEngineError } from "@/lib/scan/engine";
+import { dailyLimitMessage, ENGINE_BASE, engineFetch, gateAction, loadedFeatures, reportEngineError } from "@/lib/scan/engine";
 import { isHostedClient } from "@/lib/publik/client";
 import { EngineError } from "@/lib/scan/types";
 import { codePointToUtf16 } from "@/lib/scan/offsets";
@@ -85,6 +85,8 @@ export function studioError(e: unknown): string {
           : "The local model returned an answer that GPTHero could not read. Try again.";
       case "engine_unreachable":
         return isHostedClient() ? e.message : "The GPTHero engine is not running. Start it with engine/run.sh.";
+      case "daily_cap_reached":
+        return dailyLimitMessage();
       case "text_too_short":
         return "Enter at least 250 characters.";
       default:
