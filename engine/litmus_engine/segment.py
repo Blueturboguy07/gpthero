@@ -115,3 +115,9 @@ def sentences(text: str, paras=None):
 
 def words(text: str):
     return _WORD.findall(text)
+
+
+def other_script(text: str) -> bool:
+    """Most letters are not Latin (Russian, Chinese, Arabic ...): words() does not see them."""
+    letters = [c for c in text if c.isalpha()]
+    return 2 * sum(c > "\u024f" and not "\u1e00" <= c <= "\u1eff" for c in letters) > len(letters)

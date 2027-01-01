@@ -21,6 +21,7 @@ import { withCookies, type PublikSession } from "@/lib/publik/cookie-store";
 import { BUSY_MESSAGE, claimedUser, markSignedOut, signInRequired, stillSignedIn } from "@/lib/publik/guard";
 import { isHosted } from "@/lib/publik/hosted";
 import { ORIGIN, topUpUrlFrom402 } from "@/lib/publik/server";
+import { NOT_ENGLISH, otherScript } from "@/lib/scan/analysis";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -183,6 +184,7 @@ async function publikDetect(
     });
   }
   const trimmed = text.trim();
+  if (otherScript(trimmed)) return fail(422, "text_too_short", NOT_ENGLISH, { details: { other_script: true } });
   const words = trimmed.split(/\s+/).filter(Boolean).length;
   if (trimmed.length < MIN_CHARS || words < MIN_WORDS) {
     return fail(422, "text_too_short", "Please enter at least 250 characters and 40 words to scan.", {

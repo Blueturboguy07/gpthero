@@ -47,6 +47,10 @@ def validate(text):
     if n_chars > config.MAX_CHARS:
         raise DetectError("text_too_long", f"Text is longer than {config.MAX_CHARS} characters.", 413,
                           {"chars": n_chars, "max_chars": config.MAX_CHARS})
+    if n_words < config.MIN_WORDS and segment.other_script(stripped):
+        # The same code as a short text: publik's detector and older pages know it.
+        raise DetectError("text_too_short", "The detector is made for English. It cannot check this text.", 422,
+                          {"chars": n_chars, "words": n_words, "other_script": True})
     if n_chars < config.MIN_CHARS or n_words < config.MIN_WORDS:
         raise DetectError("text_too_short",
                           f"Text needs at least {config.MIN_CHARS} characters and {config.MIN_WORDS} words.", 422,

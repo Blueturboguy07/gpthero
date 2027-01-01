@@ -59,6 +59,19 @@ def test_segment_offsets_and_abbreviations():
         assert t[x.start:x.end] == x.text
 
 
+def test_a_text_in_another_script_is_not_called_too_short():
+    import pytest
+    for text in ("Городской совет утвердил новый бюджет во вторник. " * 40, "市议会周二批准了新的预算。" * 40, "वह कल आया और स्कूल बंद है। " * 40, "Совет."):
+        with pytest.raises(D.DetectError) as e:
+            D.validate(text)
+        assert (e.value.code, e.value.details["other_script"]) == ("text_too_short", True) and "made for English" in e.value.message
+    for text in ("Too short, naïve Äußerung.", "Ngôn ngữ tiếng Việt", "12 34", ""):
+        with pytest.raises(D.DetectError) as e:
+            D.validate(text)
+        assert "at least" in e.value.message and "other_script" not in e.value.details
+    D.validate("The council said да and nothing else about the plan. " * 10 + "Городской совет. " * 90)  # enough English
+
+
 def test_validate_limits():
     import pytest
     with pytest.raises(D.DetectError) as e:

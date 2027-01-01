@@ -52,6 +52,15 @@ export function wordCount(s: string): number {
   return m ? m.length : 0;
 }
 
+export const NOT_ENGLISH = "The detector is made for English. It cannot check this text.";
+
+/** Most letters are not Latin, and the detector finds too few words (the same rule as litmus_engine/detect.py). */
+export function otherScript(text: string): boolean {
+  const letters = text.match(/\p{L}/gu) ?? [];
+  const words = text.match(/[A-Za-z0-9À-ɏ]+(?:['’][A-Za-z]+)*/g) ?? [];
+  return words.length < 40 && 2 * letters.filter((c) => !/\p{Script=Latin}/u.test(c)).length > letters.length;
+}
+
 export function pct(x: number): number {
   return Math.round(Math.max(0, Math.min(1, x)) * 100);
 }
