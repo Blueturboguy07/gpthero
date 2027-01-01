@@ -6,6 +6,7 @@ import { AlertCircle, Check, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { beforeLosingWords } from "./typed-words";
 import { useHosted } from "@/components/publik/publik-provider";
 import { pct } from "@/lib/scan/analysis";
 import { getScan, startScan } from "@/lib/scan/store";
@@ -226,7 +227,7 @@ export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: s
           <>
             <EndResult run={run} />
             <div className="-mt-1 flex flex-wrap items-center gap-2">
-              <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={scanSelected} disabled={run.cursor === 0} arrow>
+              <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={() => beforeLosingWords(scanSelected)} disabled={run.cursor === 0} arrow>
                 Scan this version
               </Button>
               <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>

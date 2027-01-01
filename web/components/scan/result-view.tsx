@@ -24,6 +24,7 @@ import { HumanizeDock } from "./humanize-button";
 import { meaningLine } from "./humanize-panel";
 import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "./icons";
 import { FeedbackTab, PlagiarismTab, handoffText } from "./source-tabs";
+import { beforeLosingWords, TypedWordsDialog, useTypedWords } from "./typed-words";
 import { PACKAGE_AI_SEGMENTS, PACKAGE_TABS, mergeByKey } from "./extensions";
 import type { AiSegment, Mark, ResultTab, ResultTabContext } from "./types";
 
@@ -145,6 +146,8 @@ export function ResultView({
     setCurrent(text);
     setSteps([]);
     setActiveMarkId(null);
+    // The colors belong to the result before. The open tab sets its own.
+    setMarks(tab === "ai" ? null : []);
   }
 
   // A humanizer run of this text: the document shows the selected version, read-only, without the old AI highlights.
@@ -168,6 +171,7 @@ export function ResultView({
   const docText = hzText ?? current;
 
   const changed = current !== text;
+  useTypedWords(!sameText(current, text));
   const defaultMarks = useMemo(() => (result ? sentenceMarks(result, "ai") : []), [result]);
   const shownMarks = useMemo(() => {
     const base = marks ?? defaultMarks;
@@ -321,7 +325,7 @@ export function ResultView({
               </Button>
             ) : null}
             {onBack ? (
-              <Button variant="white" size="sm" className="ml-2 mt-3" onClick={onBack}>
+              <Button variant="white" size="sm" className="ml-2 mt-3" onClick={() => beforeLosingWords(onBack)}>
                 Back to the versions
               </Button>
             ) : null}
@@ -504,6 +508,7 @@ export function ResultView({
         </button>
       </section>
       {panel}
+      <TypedWordsDialog />
     </div>
   );
 }
