@@ -172,3 +172,33 @@ test("a component that asks if the version is hosted runs in the browser", () =>
   });
   assert.deepEqual(wrong, []);
 });
+
+test("another person signs in in another tab: this tab shows the new balance at once", async () => {
+  const p = await page();
+  const local = new Map();
+  let heard;
+  Object.assign(globalThis.localStorage, { getItem: (k) => local.get(k) ?? null, setItem: (k, v) => local.set(k, v) });
+  globalThis.window.addEventListener = (kind, fn) => kind === "storage" && fn.name === "heardSignIn" && (heard ??= fn);
+  p.publik.initPublik(false, "");
+  p.publik.initPublik(true, "");
+  await p.publik.refresh();
+  p.left = async () => "of the first person";
+  await p.publik.readLeft();
+  const key = "gpthero:sign-ins";
+  assert.equal(local.get(key), undefined, "a normal check tells nothing");
+  // The other tab: publik ended the sign-in, then the second person signs in.
+  const other = await import("../lib/publik/client.ts?page=other");
+  other.initPublik(true, "");
+  p.state = "sign_in";
+  await other.refresh();
+  assert.equal(local.get(key), "none");
+  p.state = "claimed";
+  await other.refresh();
+  assert.ok(Number(local.get(key)) > 0);
+  p.left = async () => "of the second person";
+  assert.ok(heard, "the tab listens");
+  heard({ key });
+  assert.equal(p.publik.getSnapshot().left, null, "the number of the first person goes away at once");
+  await tick();
+  assert.equal(p.publik.getSnapshot().left, "of the second person");
+});

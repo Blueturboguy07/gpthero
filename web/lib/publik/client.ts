@@ -78,12 +78,35 @@ export function getSnapshot(): PublikSnapshot {
   return snap;
 }
 
+// "Nobody is signed in" and "somebody signed in after it", for the other open tabs of this browser. publik can end a sign-in
+// by itself, and then another person can sign in in one tab: the other tabs read the balance again at once. They do not know
+// if it is the same person, so nothing else changes there: a text or a paid result stays (signed-out.ts clears at a sign-out).
+const SIGN_INS = "gpthero:sign-ins";
+function tellSignIn(now: "claimed" | "sign_in") {
+  try {
+    const last = localStorage.getItem(SIGN_INS);
+    if (now === "sign_in") localStorage.setItem(SIGN_INS, "none");
+    else if (last === "none") localStorage.setItem(SIGN_INS, String(Date.now()));
+  } catch {
+    /* storage is blocked: the other tabs look again when a person comes to them */
+  }
+}
+function heardSignIn(e: StorageEvent) {
+  if (e.key !== SIGN_INS || snap.state !== "claimed") return;
+  leftInflight = null;
+  update({ left: null, leftAt: 0 });
+  void readLeft();
+}
+
 /** The provider sets the hosted flag (from the server) once, before its children render. */
 export function initPublik(hosted: boolean, scriptUrl: string) {
   embedScript = scriptUrl;
   if (snap.hosted === hosted) return;
   snap = { ...snap, hosted, state: hosted ? "loading" : "claimed" };
-  if (hosted) watchSignOut();
+  if (hosted) {
+    watchSignOut();
+    if (typeof window !== "undefined") window.addEventListener("storage", heardSignIn);
+  }
 }
 
 /** True in the hosted version (only after the provider mounted; false on the server). */
@@ -115,6 +138,7 @@ export function refresh(): Promise<PublikSnapshot> {
         const msg = (b?.message as string) || ((b?.error as { message?: string })?.message ?? UNREACHABLE);
         update({ state: "unreachable", message: msg });
       }
+      if (state === "claimed" || state === "sign_in") tellSignIn(state);
     } catch {
       update({ state: "unreachable", message: UNREACHABLE });
     } finally {
