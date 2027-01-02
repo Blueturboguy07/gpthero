@@ -28,6 +28,8 @@ export interface ResultTabContext {
   text: string;
   /** the editor text now (differs from `text` after an edit) */
   currentText: string;
+  /** the version of the humanizer that the document shows in place of `currentText` */
+  rewrite?: string;
   /** AI scan result; null while scanning or when only a source check ran */
   result: DetectResult | null;
   /** Set the document highlights while this tab is active (null = default AI highlights). */

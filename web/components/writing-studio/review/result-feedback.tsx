@@ -173,7 +173,7 @@ export function ResultFeedback({ ctx, initial }: { ctx: ResultTabContext; initia
     void startReview(key, text, r);
   };
 
-  const openStudio = () => handoff(ctx.currentText, "scan");
+  const openStudio = () => handoff(ctx.rewrite ?? ctx.currentText, "scan");
 
   return (
     <div className="flex flex-col gap-5 px-6 py-5" data-testid="result-feedback">

@@ -231,7 +231,7 @@ export function ResultView({
       onHumanizeEdited: onHumanize && (() => onHumanize(current)),
       showsRewrite: !panelOnly,
     }),
-    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone, onHumanize, panelOnly],
+    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone, onHumanize, panelOnly, docText, hzAt],
   );
 
   const segments = useMemo(() => [...PACKAGE_AI_SEGMENTS, ...(aiSegments ?? [])], [aiSegments]);
@@ -241,6 +241,7 @@ export function ResultView({
         key: "ai",
         label: "Advanced",
         icon: <DetectorRingIcon />,
+      rewrite: hzAt > 0 ? docText : undefined,
         render: (c) =>
           c.result ? (
             <AiTab ctx={c} segments={segments} extra={aiExtra} />
@@ -494,7 +495,7 @@ export function ResultView({
           <span className="flex-1" />
           <Link
             href="/grammar-check"
-            onClick={() => handoffText(current, "scan")}
+            onClick={() => handoffText(docText, "scan")}
             className="inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[14px] font-medium text-green-500 hover:bg-green-50"
           >
             <SpellCheck className="size-4" /> Proofread

@@ -192,7 +192,7 @@ export function FeedbackTab({ ctx }: { ctx: ResultTabContext }) {
       </p>
       <Link
         href="/expert-feedback"
-        onClick={() => handoffText(ctx.currentText, "scan")}
+        onClick={() => handoffText(ctx.rewrite ?? ctx.currentText, "scan")}
         className="inline-flex h-11 items-center gap-2 rounded-full bg-ink px-5 text-button text-gray-50 hover:bg-gray-600"
       >
         Review this text

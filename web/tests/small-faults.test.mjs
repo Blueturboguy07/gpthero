@@ -1,0 +1,73 @@
+// The small faults of January 2, 2027: each test names what a person saw.
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { registerHooks } from "node:module";
+import { beforeEach, test } from "node:test";
+import ts from "typescript";
+
+const base = import.meta.url;
+// A link of the page that a test can press.
+const LINK = 'import { createElement as el } from "react"; const Link = ({ href, onClick, children }) => (globalThis.links.set(href, onClick), el("a", { href }, children));';
+registerHooks({
+  resolve(specifier, context, next) {
+    if (/^next\/[\w-]+$/.test(specifier)) return next(`${specifier}.js`, context);
+    if (!/^(@\/|\.)/.test(specifier) || context.parentURL.includes("node_modules")) return next(specifier, context);
+    const [path, query = ""] = specifier.split("?");
+    const url = path.startsWith("@/") ? new URL(`../${path.slice(2)}`, base) : new URL(path, context.parentURL);
+    const end = ["", ".tsx", ".ts", "/index.ts"].find((e) => /\.\w+$/.test(url.href + e) && existsSync(new URL(url.href + e)));
+    return { url: url.href + end + (query && `?${query}`), shortCircuit: true };
+  },
+  load(url, context, next) {
+    if (url.startsWith("data:") || url.includes("node_modules") || !/\.(tsx?|json)(\?|$)/.test(url)) return next(url, context);
+    // These tests render on the server: the humanizer run must show there too.
+    const source = readFileSync(new URL(url), "utf8").replace("subscribe, getRun, () => null", "subscribe, getRun, getRun").replace('import Link from "next/link";', LINK);
+    if (/\.json(\?|$)/.test(url)) return { format: "module", source: `const json = ${source}; export default json; export const { version } = json;`, shortCircuit: true };
+    const compilerOptions = { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
+    return { format: "module", source: ts.transpileModule(source, { compilerOptions }).outputText, shortCircuit: true };
+  },
+});
+
+const map = new Map();
+const storage = { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => map.set(k, String(v)), removeItem: (k) => map.delete(k) };
+Object.assign(globalThis, { links: new Map(), window: { localStorage: storage, sessionStorage: storage, addEventListener() {}, removeEventListener() {} }, localStorage: storage, sessionStorage: storage });
+
+const { createElement } = await import("react");
+const { renderToString } = await import("react-dom/server");
+const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime.js");
+const { PathnameContext } = await import("next/dist/shared/lib/hooks-client-context.shared-runtime.js");
+const { ToastProvider } = await import("../components/ui/toast.tsx");
+const { ResultView } = await import("../components/scan/result-view.tsx");
+const { ExportMenu } = await import("../components/scan/export.tsx");
+const run = await import("../lib/scan/humanizer-run.ts");
+
+const ORIGINAL = "The old words of a person.";
+const html = (el, path = "/scan") =>
+  renderToString(createElement(AppRouterContext.Provider, { value: {} }, createElement(PathnameContext.Provider, { value: path }, createElement(ToastProvider, null, el)))).replace(/<!-- -->/g, "");
+const words = (page) => page.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+const result = { document: { ai_probability: 0.9, class: "ai", class_probabilities: { human: 0, mixed: 0.1, ai: 0.9 }, confidence: "high", result_message: "AI", ai_share: 1 }, sentences: [], paragraphs: [] };
+const page = (props) => html(createElement(ResultView, { text: ORIGINAL, result, onRescan() {}, ...props }));
+/** A rewrite that passes after one round. */
+async function rewrite() {
+  const stepFn = async (req) => {
+    if (req.step === "scan") return { ...req, class: "human", ai_probability: 0.1 };
+    if (req.step === "review") return { ...req, changed: false, points_total: 8, points_kept: 8 };
+    return { ...req, text: `New words ${req.round}.`, changed: req.step === "sweep", ai_probability: 0.1 };
+  };
+  run.startRun({ original: ORIGINAL, stepFn });
+  while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
+}
+const kept = (key) => JSON.parse(map.get(key) ?? "null");
+beforeEach(() => {
+  run.clearRuns();
+  map.clear();
+});
+
+test("Proofread after a rewrite opens the new text", async () => {
+  page();
+  links.get("/grammar-check")();
+  assert.equal(kept("litmus:handoff").text, ORIGINAL);
+  await rewrite();
+  page();
+  links.get("/grammar-check")();
+  assert.equal(kept("litmus:handoff").text, "New words 1.");
+});
