@@ -71,3 +71,13 @@ test("Proofread after a rewrite opens the new text", async () => {
   links.get("/grammar-check")();
   assert.equal(kept("litmus:handoff").text, "New words 1.");
 });
+
+test("Copy at the top: the summary of the scan, and after a rewrite the new text", async () => {
+  const menu = (rewrite) => html(createElement(ExportMenu, { text: ORIGINAL, result, rewrite }));
+  assert.match(menu(), /aria-label="Copy summary"/);
+  assert.match(menu("New words 1."), /aria-label="Copy the new text"/);
+  assert.match(page(), /aria-label="Copy summary"/);
+  await rewrite();
+  assert.match(page(), /aria-label="Copy the new text"/);
+  assert.doesNotMatch(page(), /aria-label="Copy summary"/);
+});
