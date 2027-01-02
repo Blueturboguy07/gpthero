@@ -103,6 +103,19 @@ test("a text on the dashboard goes along to the Humanizer, and stays on the dash
   links.get("/humanizer")();
   assert.equal(kept("litmus:typed-scanner").text, "My words.");
   assert.equal(kept("litmus:dashboard-draft").text, "My words.");
+  // Changes that the person made in the Humanizer stay there, until the text on the dashboard is another one.
+  const again = (there, here) => {
+    map.set("litmus:typed-scanner", JSON.stringify({ text: there, of: "paste" }));
+    map.set("litmus:dashboard-draft", JSON.stringify({ title: "", text: here }));
+    links.get("/humanizer")();
+    return kept("litmus:typed-scanner").text;
+  };
+  assert.equal(again("My words. And more.", "My words."), "My words. And more.");
+  assert.equal(again("My words. And more.", "New words."), "New words.");
+  // The Humanizer used the text: its card is empty, so the text goes along again.
+  map.delete("litmus:typed-scanner");
+  links.get("/humanizer")();
+  assert.equal(kept("litmus:typed-scanner").text, "New words.");
   // From another page of the dashboard no text goes along.
   open("/dashboard/settings");
   assert.equal(links.get("/humanizer"), undefined);
