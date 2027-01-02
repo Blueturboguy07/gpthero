@@ -94,7 +94,7 @@ test("a text that did not pass is never said to pass", async () => {
   for (const cls of ["ai", "mixed"]) {
     run.startRun({ original: ORIGINAL, stepFn: engine(cls) });
     await settled();
-    assert.match(words(panel()), /Waiting for you .*Go on\?/);
+    assert.match(words(panel()), /Waiting for you .*still reads as (partly )?AI after 3 rounds\. .*Go on/);
     assert.match(page().doc, /The humanizer waits for you/, "the document promises no new text while nothing runs");
     run.stopNow();
     for (const said of [words(panel()), page().doc]) {

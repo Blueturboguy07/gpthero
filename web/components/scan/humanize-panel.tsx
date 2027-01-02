@@ -538,12 +538,10 @@ function GoOn({ run }: { run: HumanizerRun }) {
   return (
     <div data-testid="humanize-ask" role="status" className="rounded-lg bg-ai-75 px-3 py-3">
       <p className="text-[14px] font-semibold leading-5 text-ink">
-        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {run.round} rounds. Go on?
+        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {run.round} rounds.
       </p>
       <p className="mt-1 text-[12px] leading-4 text-muted">
-        {more > 1 ? `Up to ${more} more rounds` : "One more round"} can run, and a round can take a minute or more. Then Claude checks the meaning
-        {hosted ? ". This check uses more credit than a round" : ""}. If you stop, you get the best version{checked ? "" : ", with or without this check"}. All versions stay
-        {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
+        {more > 1 ? `Up to ${more} more rounds` : "One more round"} can run{hosted ? ", and the meaning check at the end uses the most credit" : ""}.
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {answer("humanize-go-on", "Go on", pays, playRun, "dark")}

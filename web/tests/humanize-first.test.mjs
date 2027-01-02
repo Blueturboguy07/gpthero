@@ -174,12 +174,12 @@ test("the question after round 3: each button says if it uses credit, and the en
   };
   const answers = () => ["humanize-go-on", "humanize-stop-here", "humanize-stop-now"].map((id) => button(panel(), id).trim());
   const asked = await settled();
-  assert.match(asked, /still reads as AI after 3 rounds\. Go on\? Up to 7 more rounds can run/);
+  assert.match(asked, /still reads as AI after 3 rounds\. Up to 7 more rounds can run\./);
   // The local version pays nothing, so its buttons name no credit.
   assert.deepEqual(answers(), ["Go on", "Check meaning and stop", "Stop now"]);
   const publik = await import("../lib/publik/client.ts");
   publik.initPublik(true, "");
-  assert.match(await settled(), /Then Claude checks the meaning\. This check uses more credit than a round\./);
+  assert.match(await settled(), /after 3 rounds\. Up to 7 more rounds can run, and the meaning check at the end uses the most credit\. Go on uses credit/);
   assert.deepEqual(answers(), ["Go on uses credit", "Check meaning and stop uses credit", "Stop now free"]);
   publik.initPublik(false, "");
   run.stopHere();
