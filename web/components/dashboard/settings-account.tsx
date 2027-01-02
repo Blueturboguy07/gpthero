@@ -9,11 +9,7 @@ import { useDashboard } from "./context";
 import { SectionTitle, SettingsCard } from "./settings-shell";
 import { Avatar } from "./topbar";
 import { isHostedClient } from "@/lib/publik/client";
-import { PUBLIK_URL } from "@/components/site/nav";
-
-// publik's /billing sends a signed-in person to the plan page (Manage billing, Cancel plan)
-// and a signed-out person to sign-in first, then to that page.
-export const MANAGE_PLAN_URL = `${PUBLIK_URL}/billing?source=gpthero&intent=manage`;
+import { BalanceLink, MANAGE_PLAN_URL } from "@/components/publik/balance";
 
 const field = "h-8 w-full rounded-full border border-gray-400 bg-white px-3 text-[13px] text-ink outline-none focus:border-blue-400";
 
@@ -102,7 +98,8 @@ export function AccountSettings() {
         <>
           <SectionTitle className="mt-10">Plan and billing</SectionTitle>
           <SettingsCard className="flex flex-wrap items-center justify-between gap-4 p-4">
-            <p className="max-w-[460px] text-[13px] leading-5 text-muted">Your publik plan pays for GPTHero. You can see, change or cancel your plan on publik.</p>
+            <BalanceLink className="text-[14px]" />
+            <p className="max-w-[460px] flex-1 basis-[240px] text-[13px] leading-5 text-muted">Your publik plan pays for GPTHero. You can see, change or cancel your plan on publik.</p>
             <a href={MANAGE_PLAN_URL} target="_blank" rel="noopener noreferrer" data-testid="manage-plan" className="inline-flex h-8 items-center rounded-full px-4 text-[13px] font-medium text-ink ring-1 ring-inset ring-gray-100 hover:bg-gray-50 focus-ring">
               Manage or cancel plan
             </a>

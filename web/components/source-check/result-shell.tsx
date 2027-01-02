@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { BugButton } from "@/components/report/bug-button";
+import { BalanceLink } from "@/components/publik/balance";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { Wordmark } from "@/components/site/wordmark";
 import { buttonClass } from "@/components/ui/button";
@@ -15,6 +16,7 @@ export function ResultTopBar({ title, newHref, newLabel }: { title: string; newH
       <span className="hidden h-5 w-px bg-line sm:block" />
       <h1 className="min-w-0 flex-1 truncate text-[16px] font-medium text-ink">{title}</h1>
       <span className="hidden rounded-full bg-gray-75 px-2.5 py-1 text-label-xs text-muted md:inline" title="This scan stays in this browser tab only.">Not saved to the dashboard</span>
+      <BalanceLink className="max-sm:hidden" />
       <BugButton />
       <Link href="/dashboard" className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}>
         <LayoutDashboard className="size-4" strokeWidth={1.75} /> <span className="max-sm:sr-only">Dashboard</span>

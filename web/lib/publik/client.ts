@@ -5,7 +5,7 @@
 // The browser never gets a publik key or the app token: only the state, the embed URL (not a secret) and the
 // plan URL, which the server reads fresh at each press.
 
-import type { Left } from "@/lib/scan/humanizer-cost";
+import type { Balance } from "./balance";
 import { startSignOut, watchSignOut } from "./signed-out";
 
 export type PublikState = "loading" | "claimed" | "sign_in" | "unreachable";
@@ -20,7 +20,9 @@ export interface PublikSnapshot {
   state: PublikState;
   hasPlan: boolean;
   /** what the person can still use (readLeft); null: not known */
-  left: Left | null;
+  left: Balance | null;
+  /** when publik last answered for `left`, also with nothing. 0: not yet for this person */
+  leftAt: number;
   message: string | null;
   embedUrl: string | null;
   claimUrl: string | null;
@@ -46,6 +48,7 @@ let snap: PublikSnapshot = {
   state: "claimed",
   hasPlan: false,
   left: null,
+  leftAt: 0,
   message: null,
   embedUrl: null,
   claimUrl: null,
@@ -54,8 +57,14 @@ let snap: PublikSnapshot = {
 };
 let embedScript = "";
 const listeners = new Set<() => void>();
+let leftInflight: Promise<void> | null = null;
 
 function update(patch: Partial<PublikSnapshot>) {
+  // Not signed in any more: the next person never sees this balance, also when its answer is still on the way.
+  if (patch.state && patch.state !== "claimed") {
+    patch = { ...patch, left: null, leftAt: 0 };
+    leftInflight = null;
+  }
   snap = { ...snap, ...patch };
   for (const l of listeners) l();
 }
@@ -116,18 +125,39 @@ export function refresh(): Promise<PublikSnapshot> {
   return inflight;
 }
 
-let leftInflight: Promise<void> | null = null;
-
 /** Read what the person can still use (one request at a time). No answer is no error: the page then says nothing about it. */
 export function readLeft(): Promise<void> {
-  leftInflight ??= fetch("/api/publik/left", { cache: "no-store", credentials: "same-origin" })
+  if (leftInflight) return leftInflight;
+  const mine = fetch("/api/publik/left", { cache: "no-store", credentials: "same-origin" })
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null)
-    .then((b: { left?: Left | null } | null) => {
+    .then((b: { left?: Balance | null } | null) => {
+      if (leftInflight !== mine) return; // another person, or nobody, is here now
       leftInflight = null;
-      update({ left: b?.left ?? null });
+      update({ left: b?.left ?? null, leftAt: Date.now() });
     });
-  return leftInflight;
+  return (leftInflight = mine);
+}
+
+/** For the balance on the page: when it shows, and when the person comes back to the tab. At most one time in 30 s. */
+export function freshLeft() {
+  if (snap.state === "claimed" && Date.now() - snap.leftAt > 30_000) void readLeft();
+}
+
+let paying = 0;
+let paid: ReturnType<typeof setTimeout> | undefined;
+
+/** Run `work`, which can cost credit. The balance is read again when nothing that costs credit runs for 3 s: one time after
+ *  a scan, and one time after a rewrite, whose steps follow each other. */
+export async function spending<T>(work: () => Promise<T>): Promise<T> {
+  if (!snap.hosted) return work();
+  paying++;
+  clearTimeout(paid);
+  try {
+    return await work();
+  } finally {
+    if (--paying === 0) paid = setTimeout(() => void (snap.state === "claimed" && readLeft()), 3000);
+  }
 }
 
 /** The state, read once (the first call loads it). */
@@ -230,6 +260,7 @@ export async function getPlan(): Promise<void> {
       update({ framing: false });
     }
     await refresh();
+    void readLeft();
     return;
   }
   if (p?.url) location.assign(p.url);
@@ -277,7 +308,7 @@ export async function signOut(): Promise<void> {
     update({ notice: { kind: "still_signed_in" } });
     return;
   }
-  update({ state: "loading", left: null });
+  update({ state: "loading" });
   await refresh();
   end("done");
 }

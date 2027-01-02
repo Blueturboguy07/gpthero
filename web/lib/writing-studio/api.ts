@@ -3,7 +3,7 @@
 // Browser client for the writing-studio engine router (/api/engine/writing-studio/* -> /v1/writing-studio/*).
 
 import { dailyLimitMessage, ENGINE_BASE, engineFetch, gateAction, loadedFeatures, reportEngineError } from "@/lib/scan/engine";
-import { isHostedClient } from "@/lib/publik/client";
+import { isHostedClient, spending } from "@/lib/publik/client";
 import { EngineError } from "@/lib/scan/types";
 import { codePointToUtf16 } from "@/lib/scan/offsets";
 import type {
@@ -123,14 +123,16 @@ export async function proofread(
   onPart: (p: ProofreadPart) => void,
   opts: { focus?: "all" | "grammar" | "clarity"; signal?: AbortSignal } = {},
 ): Promise<void> {
-  const res = await post("proofread", { text, stream: true, focus: opts.focus ?? "all" }, opts.signal);
-  await readNdjson(res, (obj) => {
-    if (obj.error) {
-      // a 402 in the middle of a stream (the balance ran out between two chunks)
-      reportEngineError(obj.error.code === "insufficient_credit" ? 402 : 502, obj.error, "POST");
-      throw new EngineError(502, obj.error.code || "llm_error", obj.error.message || "Proofread failed.");
-    }
-    if (obj.suggestions) onPart(obj as ProofreadPart);
+  await spending(async () => {
+    const res = await post("proofread", { text, stream: true, focus: opts.focus ?? "all" }, opts.signal);
+    await readNdjson(res, (obj) => {
+      if (obj.error) {
+        // a 402 in the middle of a stream (the balance ran out between two chunks)
+        reportEngineError(obj.error.code === "insufficient_credit" ? 402 : 502, obj.error, "POST");
+        throw new EngineError(502, obj.error.code || "llm_error", obj.error.message || "Proofread failed.");
+      }
+      if (obj.suggestions) onPart(obj as ProofreadPart);
+    });
   });
 }
 
@@ -153,7 +155,11 @@ async function readNdjson(res: Response, onLine: (obj: Record<string, any>) => v
 }
 
 /** Stream a text answer; calls onText with the full text so far. Returns the final text. */
-export async function streamText(path: string, json: unknown, onText: (t: string) => void, signal?: AbortSignal): Promise<string> {
+export function streamText(path: string, json: unknown, onText: (t: string) => void, signal?: AbortSignal): Promise<string> {
+  return spending(() => readText(path, json, onText, signal));
+}
+
+async function readText(path: string, json: unknown, onText: (t: string) => void, signal?: AbortSignal): Promise<string> {
   const res = await post(path, json, signal);
   const reader = res.body!.getReader();
   const dec = new TextDecoder();

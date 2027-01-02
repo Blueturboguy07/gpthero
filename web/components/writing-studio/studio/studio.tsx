@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BugButton } from "@/components/report/bug-button";
+import { BalanceLink } from "@/components/publik/balance";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import {
   Bold,
@@ -296,6 +297,7 @@ export function WritingStudio({
               />
             </label>
             <RecordingChip recorder={recorder} />
+            <BalanceLink className="max-sm:hidden" />
             <BugButton />
             <button
               type="button"

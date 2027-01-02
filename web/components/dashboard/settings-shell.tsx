@@ -5,10 +5,11 @@ import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { BadgeCheck, BarChart3, ShieldCheck, UserSquare } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { HostedText } from "@/components/publik/publik-provider";
 
 const NAV = [
   { href: "/dashboard/settings/account", label: "Account", icon: UserSquare },
-  { href: "/dashboard/settings/subscription", label: "Free and open source", icon: BadgeCheck },
+  { href: "/dashboard/settings/subscription", label: <HostedText local="Free and open source" hosted="Balance and plan" />, icon: BadgeCheck },
   { href: "/dashboard/settings/usage", label: "Usage", icon: BarChart3 },
   { href: "/dashboard/settings/privacy", label: "Privacy", icon: ShieldCheck },
 ];
