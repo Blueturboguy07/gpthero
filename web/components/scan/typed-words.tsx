@@ -1,11 +1,13 @@
 "use client";
 
-// Words that a person typed into the scanned text and did not scan are only on the screen (result-view.tsx). An action
-// that throws them away goes through beforeLosingWords: with such words the dialog asks first, else it runs at once.
+// Words that a person typed into the scanned text and did not scan have no scan (result-view.tsx). An action that throws
+// them away goes through beforeLosingWords: with such words the dialog asks first, else it runs at once. A reload, the logo
+// and Back do not throw them away: lib/scan/typed-draft.ts keeps them.
 
 import { useEffect, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { keepTyped } from "@/lib/scan/typed-draft";
 
 let typed = false;
 let waiting: (() => void) | null = null;
@@ -54,6 +56,7 @@ export function TypedWordsDialog() {
             size="md"
             onClick={() => {
               keep();
+              keepTyped("result", "");
               action?.();
             }}
           >

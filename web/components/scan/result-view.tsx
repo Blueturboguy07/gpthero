@@ -14,6 +14,7 @@ import { wordCount } from "@/lib/scan/analysis";
 import { NO_HIGHLIGHT, mayScroll, type FocusScroll } from "@/lib/scan/focus-scroll";
 import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
+import { keepTyped, typedDraft } from "@/lib/scan/typed-draft";
 import { useHosted } from "@/components/publik/publik-provider";
 import { leaveRun, openRun, sameText, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import { useDetails } from "@/lib/scan/humanizer-view";
@@ -127,9 +128,19 @@ export function ResultView({
 }: ResultViewProps) {
   const { toast } = useToast();
   const [tab, setTab] = useState<string>(initialTab || "ai");
-  const [current, setCurrent] = useState(text);
+  // Changes that nobody scanned come back after a reload, the logo or Back. They belong to this scan only.
+  const docId = `${scanId ?? ""} ${text}`;
+  const [typed] = useState(() => (editable ? typedDraft("result") : null));
+  const [current, setCurrent] = useState(typed?.of === docId ? typed.text : text);
   /** The edits since the scan, in order. They move the highlights with the text. */
-  const [steps, setSteps] = useState<EditStep[]>([]);
+  const [steps, setSteps] = useState<EditStep[]>(() => pushStep([], diffStep(text, current), text, current));
+  const keptFor = useRef(docId);
+  useEffect(() => {
+    // A new scan has the changes now. The changes in another document stay.
+    if (current !== text) keepTyped("result", current, docId);
+    else if ([docId, keptFor.current].includes(typedDraft("result")?.of ?? "")) keepTyped("result", "");
+    keptFor.current = docId;
+  }, [docId, text, current]);
   const [marks, setMarks] = useState<Mark[] | null>(null);
   const [activeMarkId, setActiveMarkId] = useState<string | null>(null);
   const [flashId, setFlashId] = useState<string | null>(null);
@@ -230,6 +241,7 @@ export function ResultView({
       onAnswerUndone,
       onHumanizeEdited: onHumanize && (() => onHumanize(current)),
       showsRewrite: !panelOnly,
+      rewrite: hzAt > 0 ? docText : undefined,
     }),
     [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone, onHumanize, panelOnly, docText, hzAt],
   );
@@ -241,7 +253,6 @@ export function ResultView({
         key: "ai",
         label: "Advanced",
         icon: <DetectorRingIcon />,
-      rewrite: hzAt > 0 ? docText : undefined,
         render: (c) =>
           c.result ? (
             <AiTab ctx={c} segments={segments} extra={aiExtra} />

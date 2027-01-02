@@ -18,7 +18,7 @@ export default function Page() {
   return (
     <LegalPage
       title="Privacy policy"
-      updated="December 27, 2026"
+      updated="January 2, 2027"
       intro="GPTHero is software that you run yourself. This page explains what the software stores and where it sends data. The short answer: the AI scan stays on your computer. The plagiarism check sends short search phrases to public services."
       sections={[
         { id: "scope", title: "Who this covers", body: (<p>This policy describes the GPTHero software. It does not describe a hosted service, because the project does not run one. If someone else hosts GPTHero for you, that host sets its own rules.</p>) },
@@ -39,7 +39,7 @@ export default function Page() {
                 <li>AI Vision totals and top public posts, only when the AI Vision sampler is on: data/site-interactive/ai-vision.sqlite.</li>
                 <li>The engine log lists requests. It does not contain your text.</li>
               </ul>
-              <p>In your browser: the scan on the public scanner, the dashboard draft and open results stay in session storage until you close the tab. The writing studio draft stays in local storage. The <Link href="/cookie-policy" className="text-ink underline">cookie policy</Link> lists each key.</p>
+              <p>In your browser: the scan on the public scanner, the dashboard draft, text that you typed and did not scan, and open results stay in session storage until you close the tab. The writing studio draft stays in local storage. The <Link href="/cookie-policy" className="text-ink underline">cookie policy</Link> lists each key.</p>
               <p>GPTHero has no user accounts and no analytics.</p>
             </>
           ),
@@ -76,7 +76,7 @@ function HostedPolicy() {
   return (
     <LegalPage
       title="Privacy policy"
-      updated="January 1, 2027"
+      updated="January 2, 2027"
       intro="This page covers the hosted version of GPTHero, which you open on the web and use with your publik account. It explains what GPTHero stores and where it sends your text. The short answer: a scan sends your text to GPTHero's detector on its own server, through the publik API. publik handles the sign-in and the payment."
       sections={[
         { id: "scope", title: "Who this covers", body: (<p>This policy describes the hosted version of GPTHero. The open-source version that you run yourself has its own rules: there, the AI scan stays on your computer.</p>) },
@@ -91,7 +91,7 @@ function HostedPolicy() {
                 <li>Writing replays and saved reviewers, on GPTHero&apos;s server. This storage is temporary too.</li>
               </ul>
               <p>The hosted version has no training store. It keeps no labels and no texts to train a model.</p>
-              <p>In your browser: the scan on the public scanner, the dashboard draft and open results stay in session storage until you close the tab or sign out of publik. The writing studio draft stays in local storage.</p>
+              <p>In your browser: the scan on the public scanner, the dashboard draft, text that you typed and did not scan, and open results stay in session storage until you close the tab or sign out of publik. The writing studio draft stays in local storage.</p>
             </>
           ),
         },

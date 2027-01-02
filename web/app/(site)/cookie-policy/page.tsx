@@ -11,11 +11,11 @@ export default function Page() {
   return (
     <LegalPage
       title="Cookie policy"
-      updated="January 1, 2027"
+      updated="January 2, 2027"
       intro="GPTHero does not use tracking or advertising cookies. This page lists what the app keeps in your browser and why."
       sections={[
         { id: "what", title: "What are cookies and local storage", body: (<p>Cookies and local storage are small records that a site keeps in your browser. A site can use them to remember a choice or a draft.</p>) },
-        { id: "use", title: "What GPTHero keeps", body: (<><p>GPTHero sets no cookies. It uses two kinds of browser storage:</p><ul className="list-disc pl-5"><li>Local storage (kept until you clear it): the current draft of the writing studio, the last citation style that you picked, if the humanizer shows its details, the number of texts that you scanned, and for the training store a random install id, your question settings and when GPTHero last asked for your consent.</li><li>Session storage (cleared when you close the tab): the scan that you see on the public scanner and on the plagiarism page, the scan that a scanned version came from, the versions of your last 5 humanizer runs, the draft of the dashboard editor, plagiarism and review results, and text that one tool hands to another.</li></ul><p>Your dashboard scans are not in the browser. They are stored in a file on the computer that runs GPTHero (data/dashboard/db.json). Writing replays are stored by the GPTHero engine. The <Link href="/privacy-policy#data" className="text-ink underline">privacy policy</Link> lists every place.</p></>) },
+        { id: "use", title: "What GPTHero keeps", body: (<><p>GPTHero sets no cookies. It uses two kinds of browser storage:</p><ul className="list-disc pl-5"><li>Local storage (kept until you clear it): the current draft of the writing studio, the last citation style that you picked, if the humanizer shows its details, the number of texts that you scanned, and for the training store a random install id, your question settings and when GPTHero last asked for your consent.</li><li>Session storage (cleared when you close the tab): the scan that you see on the public scanner and on the plagiarism page, the scan that a scanned version came from, the versions of your last 5 humanizer runs, the draft of the dashboard editor, text that you typed and did not scan, plagiarism and review results, and text that one tool hands to another.</li></ul><p>Your dashboard scans are not in the browser. They are stored in a file on the computer that runs GPTHero (data/dashboard/db.json). Writing replays are stored by the GPTHero engine. The <Link href="/privacy-policy#data" className="text-ink underline">privacy policy</Link> lists every place.</p></>) },
         { id: "no", title: "What GPTHero does not use", body: (<p>No analytics, no advertising, no cross-site tracking and no third-party cookies. Nothing in the browser is sent to an outside company.</p>) },
         { id: "live", title: "See and clear it", body: (<CookieTable />) },
         { id: "control", title: "Your control", body: (<p>You can block or delete these records in your browser settings at any time. The app still works, but it forgets your drafts and open results.</p>) },
@@ -29,7 +29,7 @@ function HostedCookies() {
   return (
     <LegalPage
       title="Cookie policy"
-      updated="January 1, 2027"
+      updated="January 2, 2027"
       intro="GPTHero does not use tracking or advertising cookies. This page lists what the hosted version keeps in your browser and why."
       sections={[
         { id: "what", title: "What are cookies and local storage", body: (<p>Cookies and local storage are small records that a site keeps in your browser. A site can use them to remember a choice, a draft or a sign-in.</p>) },
@@ -48,7 +48,7 @@ function HostedCookies() {
             </>
           ),
         },
-        { id: "use", title: "Browser storage", body: (<ul className="list-disc pl-5"><li>Local storage (kept until you clear it): the current draft of the writing studio, the last citation style that you picked, if the humanizer shows its details, your question setting, the number of texts that you scanned and the time of your last sign-out.</li><li>Session storage (cleared when you close the tab): the scan that you see on the public scanner and on the plagiarism page, the scan that a scanned version came from, the versions of your last 5 humanizer runs, the draft of the dashboard editor, plagiarism and review results, and text that one tool hands to another. &quot;Sign out of publik&quot; in Settings &gt; Privacy deletes all of this session storage in every open tab.</li></ul>) },
+        { id: "use", title: "Browser storage", body: (<ul className="list-disc pl-5"><li>Local storage (kept until you clear it): the current draft of the writing studio, the last citation style that you picked, if the humanizer shows its details, your question setting, the number of texts that you scanned and the time of your last sign-in and sign-out.</li><li>Session storage (cleared when you close the tab): the scan that you see on the public scanner and on the plagiarism page, the scan that a scanned version came from, the versions of your last 5 humanizer runs, the draft of the dashboard editor, text that you typed and did not scan, plagiarism and review results, and text that one tool hands to another. &quot;Sign out of publik&quot; in Settings &gt; Privacy deletes all of this session storage in every open tab.</li></ul>) },
         { id: "no", title: "What GPTHero does not use", body: (<p>No analytics, no advertising, no cross-site tracking and no third-party cookies. The sign-in frame comes from publik; publik&apos;s own cookie policy covers it. The <Link href="/privacy-policy" className="text-ink underline">privacy policy</Link> lists where your text goes.</p>) },
         { id: "live", title: "See and clear it", body: (<CookieTable />) },
         { id: "control", title: "Your control", body: (<p>You can block or delete these records in your browser settings at any time. Without the two sign-in cookies, you must sign in with publik again.</p>) },

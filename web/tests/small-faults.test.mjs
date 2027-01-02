@@ -81,3 +81,15 @@ test("Copy at the top: the summary of the scan, and after a rewrite the new text
   assert.match(page(), /aria-label="Copy the new text"/);
   assert.doesNotMatch(page(), /aria-label="Copy summary"/);
 });
+
+test("words that were typed and not scanned come back after a reload, for the same scan only", async () => {
+  const { keepTyped, typedDraft } = await import("../lib/scan/typed-draft.ts");
+  keepTyped("result", `${ORIGINAL} And more.`, `s1 ${ORIGINAL}`);
+  const doc = (props) => words(/<section[^>]*aria-label="Document".*?<\/section>/s.exec(page({ editable: true, ...props }))[0]);
+  assert.match(doc({ scanId: "s1" }), /And more\./);
+  assert.doesNotMatch(doc({ scanId: "s2" }), /And more\./);
+  // No text: nothing stays. The sign-out finds the words by "litmus:" in the storage of the tab.
+  assert.deepEqual([...map.keys()], ["litmus:typed-result"]);
+  keepTyped("result", "");
+  assert.deepEqual([typedDraft("result"), map.size], [null, 0]);
+});

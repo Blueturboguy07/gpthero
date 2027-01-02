@@ -10,6 +10,7 @@ import { errorMessage, extract } from "@/lib/scan/engine";
 import { sourceCheckAvailable } from "@/lib/scan/source-check";
 import { PLAGIARISM_EXAMPLES } from "@/lib/source-check/examples";
 import { saveDoc, startPlagiarism } from "@/lib/source-check/store";
+import { keepTyped, useTypedDraft } from "@/lib/scan/typed-draft";
 
 const MIN_CHARS = 250;
 const MAX_CHARS = 60_000;
@@ -28,6 +29,7 @@ export function PlagiarismScanner({ className }: { className?: string }) {
   const [ready, setReady] = useState<boolean | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
+  useTypedDraft("plagiarism", text, undefined, (d) => setText(d.text));
 
   useEffect(() => {
     let alive = true;
@@ -74,6 +76,7 @@ export function PlagiarismScanner({ className }: { className?: string }) {
     setBusy(true);
     saveDoc("plagiarism", text);
     void startPlagiarism(text);
+    keepTyped("plagiarism", "");
     router.push("/plagiarism-checker/scan");
   };
 
