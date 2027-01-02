@@ -76,7 +76,7 @@ function HostedPolicy() {
   return (
     <LegalPage
       title="Privacy policy"
-      updated="December 27, 2026"
+      updated="January 1, 2027"
       intro="This page covers the hosted version of GPTHero, which you open on the web and use with your publik account. It explains what GPTHero stores and where it sends your text. The short answer: a scan sends your text to GPTHero's detector on its own server, through the publik API. publik handles the sign-in and the payment."
       sections={[
         { id: "scope", title: "Who this covers", body: (<p>This policy describes the hosted version of GPTHero. The open-source version that you run yourself has its own rules: there, the AI scan stays on your computer.</p>) },
@@ -86,7 +86,7 @@ function HostedPolicy() {
           body: (
             <>
               <ul className={ul}>
-                <li>Two sign-in cookies in your browser (see the <Link href="/cookie-policy" className="text-ink underline">cookie policy</Link>). One holds a random ID for your browser. The other holds your publik sign-in record in encrypted form.</li>
+                <li>Two sign-in cookies in your browser (see the <Link href="/cookie-policy" className="text-ink underline">cookie policy</Link>). One holds a random ID for your browser. The other holds your publik sign-in record in encrypted form. After a sign-out, a third cookie keeps the old random IDs, so that they cannot sign you in again.</li>
                 <li>Dashboard scans, with their full text and results, your folders and your profile name, in a folder for your browser on GPTHero&apos;s server. This scan history is temporary. The server can delete it at any time, for example when it restarts.</li>
                 <li>Writing replays and saved reviewers, on GPTHero&apos;s server. This storage is temporary too.</li>
               </ul>

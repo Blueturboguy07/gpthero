@@ -13,7 +13,7 @@ import { usePublik } from "@/components/publik/publik-provider";
 import { BugButton } from "@/components/report/bug-button";
 
 /**
- * Site header (ui-spec.md section b): fixed 56px bar with two outside links (the repo, the creator),
+ * Site header (ui-spec.md section b): fixed 56px bar with the Humanizer and two outside links (the repo, the creator),
  * and a full-screen sheet below 1280px.
  */
 export function SiteHeader() {

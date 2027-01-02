@@ -1,4 +1,5 @@
-// POST /api/publik/signout: this browser forgets its publik sign-in (hosted version). Clears both cookies.
+// POST /api/publik/signout: this browser forgets its publik sign-in (hosted version). Clears both cookies
+// and remembers the anonymous ID, so that an answer that is still on its way cannot sign the person in again.
 // The next visit makes a new anonymous ID, so the old scan history folder is not reachable from this browser any more.
 import { sessionFrom, withCookies } from "@/lib/publik/cookie-store";
 import { serverNotReady } from "@/lib/publik/guard";

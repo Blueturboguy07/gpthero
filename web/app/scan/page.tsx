@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { BugButton } from "@/components/report/bug-button";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type MouseEvent } from "react";
 import { LayoutDashboard, Plus } from "lucide-react";
 import { humanizeScan } from "@/components/scan/humanize-button";
 import { ResultView } from "@/components/scan/result-view";
 import { ScannerCard } from "@/components/scan/scanner-card";
+import { beforeLosingWords } from "@/components/scan/typed-words";
 import { Wordmark } from "@/components/site/wordmark";
 import { buttonClass } from "@/components/ui/button";
 import { WhoWroteDialog } from "@/components/scan/who-wrote-dialog";
@@ -26,7 +28,14 @@ const REVEAL_MS = 2500;
  */
 export default function ScanPage() {
   const scan = useScan();
+  const router = useRouter();
   useEffect(() => resumeIfNeeded(), []);
+  /** A link that leaves the page asks first when typed words would be lost. A new tab loses nothing. */
+  const leave = (href: string) => (e: MouseEvent) => {
+    if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    beforeLosingWords(() => router.push(href));
+  };
 
   const resultId = scan?.status === "done" && scan.result ? scan.id : null;
   const [revealedFor, setRevealedFor] = useState<string | null>(null);
@@ -61,10 +70,10 @@ export default function ScanPage() {
         <h1 className="min-w-0 flex-1 truncate text-[16px] font-medium text-ink">{scan ? scan.title : "New scan"}</h1>
         <span className="hidden rounded-full bg-gray-75 px-2.5 py-1 text-label-xs text-muted md:inline" title="This scan stays in this browser tab only.">Not saved to the dashboard</span>
         <BugButton />
-        <Link href="/dashboard" className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}>
+        <Link href="/dashboard" onClick={leave("/dashboard")} className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}>
           <LayoutDashboard className="size-4" strokeWidth={1.75} /> <span className="max-sm:sr-only">Dashboard</span>
         </Link>
-        <Link href="/" className={buttonClass("dark", "sm")}>
+        <Link href="/" onClick={leave("/")} className={buttonClass("dark", "sm")}>
           <Plus className="size-4" strokeWidth={2} /> <span className="max-sm:sr-only">New scan</span>
         </Link>
       </header>

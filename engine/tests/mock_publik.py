@@ -16,7 +16,7 @@ publik endpoints (only the fields that GPTHero reads):
 Test endpoints (not publik):
     POST /__test/claim      {"all": true}: every install is signed in. {"latest": true}: only the newest one.
     POST /__test/unclaim    every install is anonymous again
-    POST /__test/mode       {"detect": "ok"|"402"|"401"|"500"|"blocked", "chat": "ok"|"402"|"401"|"blocked"|"blocked:N",
+    POST /__test/mode       {"detect": "ok"|"402"|"401"|"429"|"500"|"blocked", "chat": "ok"|"402"|"401"|"429"|"blocked"|"blocked:N",
                              "json_schema": "ok"|"refuse", "wallet": "ok"|"500"}
     POST /__test/reset      forget every install and set every mode to "ok"
     GET  /__test/stats      counts (installs, claimed, calls per route), the last chat request without its key,
@@ -279,6 +279,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._blocked()
             if mode == "401":
                 return self._error(401, "key_revoked", "This publik key was revoked.")
+            if mode == "429":
+                return self._error(429, "daily_cap_reached", "This key has reached its daily limit. It resets at midnight UTC.")
             if mode == "500":
                 return self._error(503, "unavailable", "The detector is busy.")
             text = body.get("text")
@@ -308,6 +310,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._blocked()
             if mode == "401":
                 return self._error(401, "key_revoked", "This publik key was revoked.")
+            if mode == "429":
+                return self._error(429, "daily_cap_reached", "This key has reached its daily limit. It resets at midnight UTC.")
             if rf.get("type") == "json_schema" and STATE["mode"]["json_schema"] == "refuse":
                 return self._error(400, "invalid_request", "response_format json_schema is not supported.",
                                    param="response_format")

@@ -1,6 +1,7 @@
 // Browser-side client for the GPTHero engine. Every call goes through the
 // Next.js proxy at /api/engine/<path> (never to the engine port directly).
 
+import { NOT_ENGLISH } from "./analysis";
 import { handlePublikError, isHostedClient, requireSignIn, SIGN_IN_MESSAGE } from "@/lib/publik/client";
 import { stopIfSignedOut } from "@/lib/publik/signed-out";
 import {
@@ -106,12 +107,19 @@ export async function loadedFeatures(force = false): Promise<Set<string>> {
   }
 }
 
+/** publik counts a day in UTC. The page names the day and the time of the person, which stay true after a reload. */
+export function dailyLimitMessage(now = new Date()): string {
+  const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+  const day = next.toLocaleDateString("en-US", { weekday: "long" });
+  return `You reached the daily limit of publik. It starts again on ${day} at ${next.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.`;
+}
+
 /** Human message for an engine error code. */
 export function errorMessage(e: unknown): string {
   if (e instanceof EngineError) {
     switch (e.code) {
       case "text_too_short":
-        return "Please enter at least 250 characters and 40 words to scan.";
+        return e.details?.other_script ? NOT_ENGLISH : "Please enter at least 250 characters and 40 words to scan.";
       case "text_too_long":
         // The humanizer has its own limit in words; the scan limit is in characters.
         return typeof e.details?.max_words === "number"
@@ -127,6 +135,8 @@ export function errorMessage(e: unknown): string {
         return "GPTHero could not read this file.";
       case "engine_unreachable":
         return isHostedClient() ? e.message : "The detection engine is not running. Start it with engine/run.sh.";
+      case "daily_cap_reached":
+        return dailyLimitMessage();
       case "model_unavailable":
         return "The detection model could not be loaded.";
       default:

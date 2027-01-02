@@ -1,6 +1,6 @@
 "use client";
 
-// The live humanizer run (docs/humanizer-steps.md). The client runs the schedule, one engine step per request:
+// The live humanizer run. The client runs the schedule, one engine step per request:
 //
 //   for round = 1..10:
 //       if round == 1: styles
@@ -214,8 +214,8 @@ export const engineStep: StepFn = async (req, signal) => {
   }
 };
 
-/** Errors that the publik layer already reports with its own notice (sign-in frame, "Get a plan"). */
-export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable", "publik_busy"];
+/** Errors that are no fault of a step: the publik layer shows its own notice (sign-in frame, "Get a plan"), or the person waits. */
+export const QUIET_CODES = ["sign_in_required", "insufficient_credit", "publik_unreachable", "publik_busy", "daily_cap_reached"];
 
 /** publik (or the model behind it) is busy for some minutes: the run waits and tries the same step again by itself.
  *  In the local version, llm_unavailable means that Ollama is not running: the person must see that at once. */
@@ -612,13 +612,18 @@ export function stopNow() {
   set({ asking: false, error: null, ...endPart({ ...s, last: "stop" }, s.best) });
 }
 
-/** Stop: end the run now (the request in flight is dropped) and keep the versions. */
+/** Stop: end the run now (the request in flight is dropped) and keep the versions. As after "Stop now", the person gets the
+ *  best version with an AI check. The newest one stays when its AI estimate is lower, or when Claude just repaired it. */
 export function stopRun() {
   const s = state;
   if (!s || s.status === "done" || s.status === "stopped") return;
   controller?.abort();
   controller = null;
-  set({ status: "stopped", outcome: "stopped", inFlight: false, waiting: false, pausing: false, stepStartedAt: null });
+  const newest = s.versions[s.versions.length - 1];
+  const { best } = s;
+  const end = best && (newest.ai_probability ?? newest.quick ?? 0) >= best.ai_probability ? take(s, best) : null;
+  if (end) end.versions = end.versions.map((v, i) => (i && i === end.versions.length - 1 && (v.part ?? s.part) === s.part ? { ...v, best: true } : v));
+  set({ ...end, status: "stopped", outcome: "stopped", inFlight: false, waiting: false, pausing: false, stepStartedAt: null });
 }
 
 export function selectVersion(i: number) {

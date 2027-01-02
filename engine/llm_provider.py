@@ -40,6 +40,7 @@ JSON {"error": {"code", "message", "details"}} with the right HTTP status:
     sign_in_required    401  publik backend: the request has no publik key, or publik refused the key
     insufficient_credit 402  publik backend: the person's publik balance is too low
                              (details: top_up_url, plan_embed_url, embed_url)
+    daily_cap_reached   429  publik backend: the account reached its daily limit, which starts again at 00:00 UTC
 
 A publik key is a secret: this module never puts it in an error message, a detail or a log line.
 Only the Python standard library is used (urllib), so the module adds no dependency.
@@ -72,6 +73,8 @@ FAST_MODEL = "qwen2.5:3b"
 DEFAULT_PUBLIK_API = "https://publikhq.com/api/v1"
 DEFAULT_PUBLIK_MODEL = "publik-fast"
 PUBLIK_TIERS = ("publik-fast", "publik-balanced", "publik-smart")
+# A new try does not help: the person must act, or a new day must start.
+REFUSALS = ("insufficient_credit", "sign_in_required", "daily_cap_reached")
 
 # The publik key of the request that is running now (set by the middleware in main.py).
 _REQUEST_KEY: contextvars.ContextVar[str | None] = contextvars.ContextVar("litmus_publik_key", default=None)
@@ -371,6 +374,9 @@ def _publik_error(status: int, raw: bytes, key: str | None) -> Exception:
         # Not publik's own answer (that is always JSON with a type): the attack protection in front of publik took this
         # server for an attacker. It ends after some minutes, and a new sign-in does not help.
         return LLMError("llm_unavailable", _BUSY, 503, {"status": status, "blocked": True})
+    if status == 429 and err.get("type") == "daily_cap_reached":
+        # The web app shows the time of the person instead (dailyLimitMessage in web/lib/scan/engine.ts).
+        return LLMError("daily_cap_reached", "You reached the daily limit of publik. It starts again at midnight UTC.", 429)
     if status in (408, 429):
         return LLMError("llm_unavailable", "The language model service is busy. Try again in a minute.", 503,
                         {"status": status})

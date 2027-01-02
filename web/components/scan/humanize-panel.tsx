@@ -6,6 +6,7 @@ import { AlertCircle, Check, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { beforeLosingWords } from "./typed-words";
 import { useHosted } from "@/components/publik/publik-provider";
 import { pct } from "@/lib/scan/analysis";
 import { getScan, startScan } from "@/lib/scan/store";
@@ -226,7 +227,7 @@ export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: s
           <>
             <EndResult run={run} />
             <div className="-mt-1 flex flex-wrap items-center gap-2">
-              <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={scanSelected} disabled={run.cursor === 0} arrow>
+              <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={() => beforeLosingWords(scanSelected)} disabled={run.cursor === 0} arrow>
                 Scan this version
               </Button>
               <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
@@ -361,6 +362,8 @@ function NowLine({ run }: { run: HumanizerRun }) {
             ? "publik did not answer. Press Try again."
             : code === "publik_busy"
               ? "publik is busy right now. Press Try again in a minute."
+              : code === "daily_cap_reached"
+                ? `${run.error?.message} Then press Try again.`
             : run.error?.message || "The step did not finish.";
     line = (
       <span className={cn(QUIET_CODES.includes(code) ? "text-ink" : "text-red-500")}>
@@ -451,7 +454,9 @@ function EndResult({ run }: { run: HumanizerRun }) {
     body = typeof best?.ai_probability === "number" ? `Best AI chance ${pct(best.ai_probability)}% (${best.label}).` : "";
   } else {
     title = long ? `Stopped in part ${run.part + 1} of ${run.parts.length}` : `Stopped in round ${run.round}`;
-    body = `${plural(rewrites, "version")} kept. Select one, then scan it.`;
+    const { best, part, ai_probability } = run.versions[run.cursor];
+    const chance = best ? `AI chance ${pct(ai_probability ?? 0)}%${part === undefined ? "" : ` in part ${part + 1}`}` : "";
+    body = `${plural(rewrites, "version")} kept. ` + (chance ? `The best one is selected: ${chance}. Scan it, or select another one.` : "Select one, then scan it.");
   }
   // A text that reads as human can still have a meaning problem: it is named here, not only in the step list below.
   const unsure = run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : []));
@@ -547,7 +552,7 @@ function Controls({ run }: { run: HumanizerRun }) {
 function VersionList({ run }: { run: HumanizerRun }) {
   const listRef = useRef<HTMLOListElement>(null);
   // One "best" version only for a text of one part: the scores of a long text are per part.
-  const best = run.outcome === "max_rounds" && run.parts.length === 1;
+  const best = (run.outcome === "max_rounds" || run.outcome === "stopped") && run.parts.length === 1;
   const count = run.versions.length;
 
   // Keep the selected row in view inside the list (never scroll the page).

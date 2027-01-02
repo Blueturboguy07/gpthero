@@ -12,6 +12,7 @@
 //   anything else      goes to the engine with the engine key and `x-publik-key: <the person's key>`, so that the
 //                      engine pays its LLM calls with that person's balance.
 //   A block by the attack protection in front of publik becomes 503 publik_busy, never sign_in_required.
+//   publik's daily limit becomes 429 daily_cap_reached, never busy.
 //   A 402 from publik or from the engine becomes {"error": {"code": "insufficient_credit", "message", "inside_url", "url"}}.
 // The person's key never goes into an answer, a log line or an error message.
 
@@ -20,6 +21,7 @@ import { withCookies, type PublikSession } from "@/lib/publik/cookie-store";
 import { BUSY_MESSAGE, claimedUser, markSignedOut, signInRequired, stillSignedIn } from "@/lib/publik/guard";
 import { isHosted } from "@/lib/publik/hosted";
 import { ORIGIN, topUpUrlFrom402 } from "@/lib/publik/server";
+import { NOT_ENGLISH, otherScript } from "@/lib/scan/analysis";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -182,6 +184,7 @@ async function publikDetect(
     });
   }
   const trimmed = text.trim();
+  if (otherScript(trimmed)) return fail(422, "text_too_short", NOT_ENGLISH, { details: { other_script: true } });
   const words = trimmed.split(/\s+/).filter(Boolean).length;
   if (trimmed.length < MIN_CHARS || words < MIN_WORDS) {
     return fail(422, "text_too_short", "Please enter at least 250 characters and 40 words to scan.", {
@@ -225,6 +228,9 @@ async function publikDetect(
     // publik's own refusal is JSON with a type. Anything else is the attack protection in front of publik.
     if (typeof b?.error?.type !== "string") return fail(503, "publik_busy", BUSY_MESSAGE);
     return { ...fail(401, "sign_in_required", "Sign in with publik again to use GPTHero."), signedOut: true };
+  }
+  if (res.status === 429 && b?.error?.type === "daily_cap_reached") {
+    return fail(429, "daily_cap_reached", "You reached the daily limit of publik. It starts again at midnight UTC.");
   }
   if (res.status === 400) {
     const short = /at least|too short|minimum/i.test(message ?? "");

@@ -1,6 +1,7 @@
 // Tests of the humanizer split and schedule. Run in web/:  npx tsx --test lib/scan/humanizer.test.ts
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { dailyLimitMessage } from "./engine";
 import { costLine, runUse } from "./humanizer-cost";
 import { humanizerParts, humanizerWords, joinParts, splitForHumanizer } from "./humanizer-parts";
 import { busyWait, clearRuns, closeRun, getRun, humanize, leaveRun, openRun, pauseRun, playRun, startRun, stopHere, stopNow, stopRun, subscribe, type HumanizerRun, type StepAnswer, type StepFn, type StepRequest } from "./humanizer-run";
@@ -244,6 +245,32 @@ test("publik stays busy: after the last try the run stops with the busy message,
   clearRuns();
 });
 
+test("the daily limit of publik: the run stops at once and says when it starts again, and Try again goes on", async () => {
+  busyWait.ms = 1;
+  let tries = 0;
+  startRun({
+    original: block(120),
+    stepFn: async (req) => {
+      if (++tries === 1) throw new EngineError(429, "daily_cap_reached", "You reached the daily limit of publik. It starts again at midnight UTC.");
+      return { step: req.step, round: req.round, text: req.text, changed: false, class: "human", ai_probability: 0.1 };
+    },
+  });
+  let s = await settled();
+  assert.deepEqual([s.status, s.error?.code, tries], ["error", "daily_cap_reached", 1]);
+  assert.equal(s.error?.message, dailyLimitMessage());
+  playRun();
+  s = await settled();
+  assert.equal(s.status, "done");
+  const zone = process.env.TZ;
+  const at = (tz: string, now: string) => ((process.env.TZ = tz), dailyLimitMessage(new Date(now)).replace(/\s/g, " "));
+  assert.match(at("America/Los_Angeles", "2027-01-01T20:00:00Z"), /again on Friday at 0?4:00 PM\.$/);
+  assert.match(at("America/Los_Angeles", "2027-01-02T01:00:00Z"), /again on Saturday at 0?4:00 PM\.$/);
+  assert.match(at("Asia/Kolkata", "2027-01-01T04:00:00Z"), /again on Saturday at 0?5:30 AM\.$/);
+  if (zone === undefined) delete process.env.TZ;
+  else process.env.TZ = zone;
+  clearRuns();
+});
+
 test("Pause and Stop work while the run waits for publik", async () => {
   busyWait.ms = 40;
   const seen: string[] = [];
@@ -465,12 +492,35 @@ test("a rewrite of 60,000 characters that does not fit is not lost: original, ne
   const { saveRuns, loadRuns } = await import("./humanizer-kept");
   startRun({ original: block(120), stepFn: engine().fn });
   const run = await settled();
-  // 4 parts, 5 AI checks each, and the rewrites are 10% longer than the text.
-  const versions = Array.from({ length: 125 }, (_, i) => ({ ...run.versions[1], text: `${i}`.padEnd(66_000, "x"), ai_probability: i % 4 ? undefined : 0.5 }));
+  // 4 parts, 5 AI checks each, and the rewrites are 10% longer than the text. No version shares much with the one before it.
+  const versions = Array.from({ length: 125 }, (_, i) => ({ ...run.versions[1], text: `${i}`.padEnd(66_000, "x") + i, ai_probability: i % 4 ? undefined : 0.5 }));
   saveRuns([{ ...run, original: "x".repeat(60_000), versions, cursor: 50 }]);
   const [back] = loadRuns();
   assert.deepEqual(back?.versions.map((v) => Number(v.text.split("x")[0])), [0, 50, 124]);
   assert.equal(back.cursor, 1);
+  clearRuns();
+});
+
+test("a text of more than 50,000 characters that never passes: all versions with an AI check are there after a reload", async () => {
+  const data = tab();
+  clearRuns();
+  const cut = Array.from({ length: 4 }, (_, i) => block(2400, `${i}é😀.`));
+  const text = cut.join("\n\n");
+  let k = 0;
+  const change = (t: string) => t.replace("alpha", `new${k++}`).replace(/theta(?!.*theta)/, `end${k++}`);
+  startRun({
+    original: text,
+    stepFn: async ({ step, round, text }) =>
+      step === "scan" ? { step, round, text, class: "ai", ai_probability: 0.9 - round / 100 } : step === "review" ? { step, round, text, changed: false } : { step, round, text: change(text), changed: true, ai_probability: 0.5 },
+  });
+  const s = await ended();
+  assert.ok(text.length > 50_000 && s.parts.length === 4 && JSON.stringify(s).length > 5_000_000);
+  const back = (await import("./humanizer-kept")).loadRuns()[0];
+  const checked = (r: HumanizerRun) => r.versions.filter((v) => typeof v.ai_probability === "number").map((v) => v.label + v.text);
+  assert.ok(checked(s).length >= 40);
+  assert.deepEqual(checked(back), checked(s));
+  assert.equal(back.versions[back.cursor].text, s.versions[s.cursor].text);
+  assert.ok(data.get("litmus:humanizer-runs")!.length < 2_000_000);
   clearRuns();
 });
 
@@ -615,6 +665,31 @@ test("Stop now pays nothing: the run ends with the best version, which says that
   assert.deepEqual([page.getRun()!.status, page.getRun()!.versions.at(-1)!.meaning, getRun()!.versions.length], ["done", undefined, s.versions.length]);
   assert.equal(e.paid.length, n, "nothing is paid after Stop now");
   clearRuns();
+});
+
+test("Stop after the question: the best version is selected, unless the newest one has a lower AI estimate", async () => {
+  for (const [estimate, want] of [[0.85, "Best version (round 2)"], [0.3, "Round 5 · sweep 1"]] as const) {
+    tab();
+    clearRuns();
+    const e = stubborn();
+    const fn: StepFn = async (req, signal) => {
+      if (req.round === 5 && req.text.includes("stop")) return new Promise<never>((_, no) => signal.addEventListener("abort", () => no(new DOMException("x", "AbortError"))));
+      const ans = await e.fn(req, signal);
+      return req.round === 5 && req.step === "sweep" ? { ...ans, text: `${ans.text} stop`, ai_probability: estimate } : ans;
+    };
+    startRun({ original: block(120), stepFn: fn });
+    await settled();
+    playRun();
+    await new Promise((r) => setTimeout(r, 20));
+    const open = getRun()!;
+    assert.deepEqual([open.round, open.step, open.best?.ai_probability], [5, "sweep", 0.6]);
+    stopRun();
+    const s = getRun()!;
+    const end = s.versions[s.cursor];
+    assert.deepEqual([s.status, s.outcome, end.label, end.ai_probability, end.best], ["stopped", "stopped", want, want[0] === "B" ? 0.6 : undefined, want[0] === "B" || undefined]);
+    assert.ok(s.versions.some((v) => v.label === "Round 5 · sweep 1"), "the newest version stays in the list");
+    clearRuns();
+  }
 });
 
 test("Stop now in part 2 of a long text: the best version of that part, and the parts after it do not change", async () => {

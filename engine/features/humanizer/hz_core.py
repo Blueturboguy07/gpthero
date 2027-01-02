@@ -20,7 +20,7 @@ import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor, wait
 
-from llm_provider import LLMError, chat, served_model
+from llm_provider import REFUSALS, LLMError, chat, served_model
 
 from litmus_engine import combiner
 from litmus_engine import model as backend
@@ -89,12 +89,12 @@ def quick_score(text: str) -> dict:
 
 
 def refusal(results) -> LLMError | None:
-    """The error to show, because "no better sentences" would be false: one that only the person can end (no credit, no
-    sign-in), or publik refused every call (busy). The web app waits then and does the same step again."""
+    """The error to show, because "no better sentences" would be false: one that a new try does not end (no credit, no
+    sign-in, the daily limit), or publik refused every call (busy: the web app waits and does the same step again)."""
     errors = [r for r in results if isinstance(r, LLMError)]
     if errors and len(errors) == len(results) and all(e.code == "llm_unavailable" for e in errors):
         return errors[0]
-    return next((e for e in errors if e.code in ("insufficient_credit", "sign_in_required")), None)
+    return next((e for e in errors if e.code in REFUSALS), None)
 
 
 def better(a: dict, b: dict) -> bool:
@@ -252,7 +252,8 @@ ALT_SYSTEM = (
 _CLOSE = "\"')\\]\u201d\u2019\u201c\u2018\u00bb\u00ab\u203a\u2039"
 _OPEN = "\"'(\\[\u201c\u2018\u201e\u201a\u00ab\u2039"
 _CLOSERS = rf"(?:[{_CLOSE}]|[ \u00a0\u202f][\u00bb\u203a](?=\s))"
-_START = rf"[A-Z{_OPEN}]|[\u00bb\u203a](?=\S)"
+# \u201d opens a quotation in Swedish and Finnish. In English a space and a letter never stand around it.
+_START = rf"[A-Z{_OPEN}]|[\u00bb\u203a](?=\S)|\u201d(?=[A-Z\u00c0-\u00d6\u00d8-\u00de])"
 # "e.g. “candy”" goes on: after a dot, one of these marks before a small letter starts no sentence.
 _GOES_ON = r"(?<=\.)[^\S\n]+[\u201c\u2018\u201e\u201a\u00ab\u2039\u00bb\u203a]\s?[a-z\u00df-\u00f6\u00f8-\u00ff\u0153]"
 _SENT = re.compile(rf"(?!{_GOES_ON})(?<=[.!?])\s+(?={_START})|(?<=[.!?\u2026]){_CLOSERS}+\s+(?={_START}|[\u00c0-\u00d6\u00d8-\u00de\u0152\u00a1\u00bf])")
@@ -639,8 +640,8 @@ def _judge(messages: list[dict], schema: dict, num_predict: int):
     for k in (0, 1):
         try:
             return chat(messages, model=JUDGE_MODEL, json_schema=schema, options={"temperature": 0, "num_predict": num_predict}, timeout=90)
-        except Exception:
-            if k:
+        except Exception as e:
+            if k or getattr(e, "code", None) in REFUSALS:
                 raise
 
 
