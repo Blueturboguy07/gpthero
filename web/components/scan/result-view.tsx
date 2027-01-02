@@ -21,6 +21,7 @@ import { AiTab, sentenceMarks } from "./ai-tab";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
 import { HighlightedText } from "./highlighted-text";
 import { HumanizeDock } from "./humanize-button";
+import { meaningLine } from "./humanize-panel";
 import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "./icons";
 import { FeedbackTab, PlagiarismTab, handoffText } from "./source-tabs";
 import { PACKAGE_AI_SEGMENTS, PACKAGE_TABS, mergeByKey } from "./extensions";
@@ -393,6 +394,7 @@ export function ResultView({
                 ) : (
                   <span>Your text before the humanizer</span>
                 )}
+                {hz.cursor > 0 ? <span>{meaningLine(hz.versions[hz.cursor])}</span> : null}
                 {hz.inFlight ? (
                   <span className="inline-flex items-center gap-1.5">
                     <Spinner className="size-3 text-ai-500" />

@@ -101,6 +101,7 @@ export default function Page() {
 // The hosted version: what publik bills. No plan cards: publik shows its plans in its own sign-in frame.
 const COSTS = [
   "An AI scan is billed by the compute seconds that it uses, through publik. A short text uses less than a long text.",
+  "The humanizer uses the most. It rewrites your text and checks it, again and again, in up to 10 rounds. After round 3 it asks you before it goes on. A long text uses more than a short text. You can stop it at any time and keep the last version.",
   "Features with a language model (grammar check, Expert Feedback, the claim check, chat about a text) are billed by the tokens that they use, through publik.",
   "publik takes the money from your publik balance or plan. Sign in with publik to see your balance and the plans.",
   "The open-source app that you run on your own computer is free.",

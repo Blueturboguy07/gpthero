@@ -5,6 +5,7 @@
 // text share one request. Finished jobs are kept in sessionStorage (reload-safe, this tab only).
 
 import { useSyncExternalStore } from "react";
+import { onSignOut } from "@/lib/publik/signed-out";
 import { detect, engineFetch, errorMessage } from "@/lib/scan/engine";
 import type { DetectResult } from "@/lib/scan/types";
 import type { PlagiarismResult } from "./types";
@@ -174,6 +175,19 @@ function getDoc(kind: "plagiarism"): ScDoc | null {
   if (!docs.has(kind)) docs.set(kind, loadDoc(kind));
   return docs.get(kind) ?? null;
 }
+
+/** Sign-out: the checked texts and their results go out of this tab. */
+export function clearChecks() {
+  jobs.clear();
+  docs.clear();
+  try {
+    for (const k of Object.keys(sessionStorage)) if (k.startsWith(PREFIX)) sessionStorage.removeItem(k);
+  } catch {
+    /* blocked: nothing was stored */
+  }
+  emit();
+}
+onSignOut(clearChecks);
 
 /** The document of a result page: undefined during server rendering, null when there is none. */
 export function useDoc(kind: "plagiarism"): ScDoc | null | undefined {

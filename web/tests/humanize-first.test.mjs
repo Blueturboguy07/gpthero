@@ -43,6 +43,7 @@ const { ToastProvider } = await import("../components/ui/toast.tsx");
 const { AiTab } = await import("../components/scan/ai-tab.tsx");
 const { ScannerCard } = await import("../components/scan/scanner-card.tsx");
 const { startHumanize } = await import("../components/scan/humanize-button.tsx");
+const { HumanizePanel } = await import("../components/scan/humanize-panel.tsx");
 const store = await import("../lib/scan/store.ts");
 const run = await import("../lib/scan/humanizer-run.ts");
 let loads = 0;
@@ -125,7 +126,7 @@ test("Humanize on a text with a rewrite: the versions show and nothing runs agai
   assert.equal((await settled()).status, "paused");
   run.humanize({ original: "old words", stepFn });
   assert.equal((await settled()).outcome, "human");
-  assert.deepEqual(steps, ["styles", "sweep", "review", "scan"]);
+  assert.deepEqual(steps, ["styles", "sweep", "scan", "review"]);
   run.closeRun();
   run.humanize({ original: "old words", stepFn });
   assert.deepEqual([run.getRun().closed, run.getRun().versions.length, steps.length], [false, 2, 4]);
@@ -134,6 +135,59 @@ test("Humanize on a text with a rewrite: the versions show and nothing runs agai
   run.stopRun();
   run.humanize({ original: "third text", stepFn });
   assert.equal((await settled()).outcome, "human");
+});
+
+test("each version that a person can copy says if Claude checked its meaning", async () => {
+  // Round 1 reads as AI. Round 2 passes, and Claude finds no problem.
+  const stepFn = async (req) => {
+    if (req.step === "scan") return { ...req, class: req.round > 1 ? "human" : "ai", ai_probability: req.round > 1 ? 0.1 : 0.8 };
+    const changed = req.step === "sweep";
+    return { ...req, text: changed ? `${req.text} ${req.round}` : req.text, changed, ai_probability: 0.1, points_total: 8, points_kept: 8 };
+  };
+  run.humanize({ original: "first words", stepFn });
+  while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
+  const page = () => html(createElement(HumanizePanel, { run: run.getRun(), cost: null, onNew: () => {} })).replace(/<[^>]+>/g, "|");
+  assert.equal(run.getRun().versions.length, 3);
+  assert.match(page(), /Meaning checked by Claude/);
+  assert.doesNotMatch(page(), /Meaning not checked/);
+  run.undo();
+  assert.match(page(), /Meaning not checked/);
+  run.undo();
+  assert.doesNotMatch(page(), /Meaning (not )?checked/, "the original needs no check");
+});
+
+test("the question after round 3: each button says if it uses credit, and the end names a problem that Claude did not repair", async () => {
+  // Never passes. Claude finds a problem in the best version and cannot repair it.
+  const stepFn = async (req) => {
+    if (req.step === "scan") return { ...req, class: "ai", ai_probability: 0.8 };
+    if (req.step === "review") return { ...req, changed: false, lost: ["Missing: the price"], points_total: 8, points_kept: 7 };
+    return { ...req, text: `${req.text} ${req.round}`, changed: true, ai_probability: 0.1 };
+  };
+  run.humanize({ original: "asking words", stepFn });
+  const panel = () => html(createElement(HumanizePanel, { run: run.getRun(), cost: null, onNew: () => {} })).replace(/<!-- -->/g, "");
+  const settled = async () => {
+    while (run.getRun().status === "running") await new Promise((r) => setTimeout(r, 1));
+    return panel().replace(/<\/?(p|button)[^>]*>/g, " ").replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  };
+  const answers = () => ["humanize-go-on", "humanize-stop-here", "humanize-stop-now"].map((id) => button(panel(), id).trim());
+  const asked = await settled();
+  assert.match(asked, /still reads as AI after 3 rounds\. Go on\? Up to 7 more rounds can run/);
+  // The local version pays nothing, so its buttons name no credit.
+  assert.deepEqual(answers(), ["Go on", "Check meaning and stop", "Stop now"]);
+  const publik = await import("../lib/publik/client.ts");
+  publik.initPublik(true, "");
+  assert.match(await settled(), /Then Claude checks the meaning\. This check uses more credit than a round\./);
+  assert.deepEqual(answers(), ["Go on uses credit", "Check meaning and stop uses credit", "Stop now free"]);
+  publik.initPublik(false, "");
+  run.stopHere();
+  assert.match(await settled(), /Check the meaning: Claude still found a problem\./);
+  // The free stop: the box and the step list say that nobody checked the meaning.
+  run.humanize({ original: "other asking words", stepFn });
+  await settled();
+  run.stopNow();
+  const end = await settled();
+  assert.match(end, /Still AI after 3 rounds: the best version is selected.*Meaning not checked\..*Claude review \(pending\) ?Not done/);
+  assert.doesNotMatch(end, /Not needed|Claude still found/);
 });
 
 test("Scan this version: the way back to the versions costs nothing, also after a reload and a re-scan", async () => {
@@ -153,11 +207,22 @@ test("Scan this version: the way back to the versions costs nothing, also after 
   assert.deepEqual(page.getScan(), original);
   assert.deepEqual((await reloaded()).getScan(), JSON.parse(JSON.stringify(original)));
   await page.startScan({ text: "a version", parentId: original.id, back: original });
-  page.forgetBack(); // sign-out
-  assert.deepEqual([page.getScan().text, sessionStorage.getItem("litmus:current-scan").includes("the original")], ["a version", false]);
   await page.startScan({ text: "another text" });
   page.scanBack();
   assert.equal(page.getScan().text, "another text", "no way back from a new scan");
+});
+
+test("sign-out: the next person in the tab sees no scanned text, also when a check was running", async () => {
+  await store.startScan({ text: "the text of the first person" });
+  store.clearScan();
+  assert.deepEqual([store.getScan(), map.has("litmus:current-scan"), (await reloaded()).getScan()], [null, false, null]);
+  const running = store.startScan({ text: "the text of the first person" });
+  store.clearScan();
+  await running;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual([store.getScan(), map.has("litmus:current-scan")], [null, false]);
+  await store.startScan({ text: "the next person" });
+  assert.equal(store.getScan().status, "done");
 });
 
 test("Scan this version fails, for example without credit: the paid versions stay one press away", async () => {

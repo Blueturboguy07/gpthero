@@ -15,6 +15,7 @@ import type { ExampleText } from "@/lib/scan/types";
 import { wordCount } from "@/lib/scan/analysis";
 import type { InputKind } from "@/lib/scan/labels";
 import { usePublik } from "@/components/publik/publik-provider";
+import { CostLine, useCostLine } from "./cost-line";
 import { DetectorRingIcon, SourceSpiralIcon } from "./icons";
 import { PrivacyModal } from "./privacy-modal";
 
@@ -90,6 +91,9 @@ export function ScannerCard({
       alive = false;
     };
   }, []);
+
+  // The rewrite starts by itself after the AI check, so its cost is said here. A long text waits for a second press on /scan.
+  const cost = useCostLine(text, mode === "humanizer" && text.trim().length >= MIN_CHARS);
 
   const chars = text.length;
   const overLimit = chars > MAX_CHARS;
@@ -308,6 +312,7 @@ export function ScannerCard({
             })}
           </div>
 
+          <CostLine className="px-6 pb-3 sm:px-8">{cost}</CostLine>
 
           <div className="flex flex-col gap-3 border-t border-line px-6 py-4 sm:min-h-[77px] sm:flex-row sm:items-center sm:gap-3 sm:px-8">
             <div className="flex items-center gap-3">

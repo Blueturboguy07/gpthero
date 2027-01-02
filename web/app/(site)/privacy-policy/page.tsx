@@ -91,7 +91,7 @@ function HostedPolicy() {
                 <li>Writing replays and saved reviewers, on GPTHero&apos;s server. This storage is temporary too.</li>
               </ul>
               <p>The hosted version has no training store. It keeps no labels and no texts to train a model.</p>
-              <p>In your browser: the scan on the public scanner, the dashboard draft and open results stay in session storage until you close the tab. The writing studio draft stays in local storage.</p>
+              <p>In your browser: the scan on the public scanner, the dashboard draft and open results stay in session storage until you close the tab or sign out of publik. The writing studio draft stays in local storage.</p>
             </>
           ),
         },
@@ -107,7 +107,7 @@ function HostedPolicy() {
             </ul>
           ),
         },
-        { id: "rights", title: "Your choices", body: (<p>You can delete all dashboard scans in the dashboard settings. You can sign out of publik in Settings &gt; Privacy: this deletes the two sign-in cookies. You can clear the browser storage on the cookie policy page or in your browser settings.</p>) },
+        { id: "rights", title: "Your choices", body: (<p>You can delete all dashboard scans in the dashboard settings. You can sign out of publik in Settings &gt; Privacy: this deletes the two sign-in cookies, and the scans and rewrites in every open tab. You can clear the browser storage on the cookie policy page or in your browser settings.</p>) },
         { id: "changes", title: "Changes", body: (<p>We update this page when the hosted version changes how it handles data. The date at the top shows the last change. Questions? Use the <a href="https://publikhq.com/report?app=gpthero" className="text-ink underline">bug report form of publik</a>. That form is on publik&apos;s site, and publik&apos;s privacy policy applies to it.</p>) },
       ]}
     />

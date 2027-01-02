@@ -2,11 +2,16 @@
 
 // The live humanizer run (docs/humanizer-steps.md). The client runs the schedule, one engine step per request:
 //
-//   for round = 1..5:
+//   for round = 1..10:
 //       if round == 1: styles
 //       sweep, repeated while (changed and ai_probability >= 0.2 and sweeps in this round < 6)
-//       review
-//       scan  -> stop when class == "human"
+//       scan (costs the person nothing)
+//       class == "human": review (Claude). No change: the run ends. A repair: scan again, and stop when class == "human"
+//       after round 3: ask the person "Go on?" (rounds 4 to 10 run only after "Go on")
+//   no round is left, or "Check meaning and stop": review the best version one time; after a repair, scan it again
+//
+// A run that ends gives a version with both checks. Every other version says that its meaning is not checked, also the
+// best version after "Stop now", which ends the run at the question with nothing more to pay.
 //
 // A text over the limit of one request runs the schedule for part 1, then part 2, and so on (humanizer-parts.ts).
 // Every version is the full document: the finished parts, the current part and the parts not started.
@@ -17,6 +22,7 @@
 
 import { useSyncExternalStore } from "react";
 import { isHostedClient } from "@/lib/publik/client";
+import { onSignOut } from "@/lib/publik/signed-out";
 import { engineFetch, errorMessage } from "./engine";
 import { atRest, loadRuns, MAX_RUNS, saveRuns } from "./humanizer-kept";
 import { HUMANIZER_MAX_WORDS, humanizerWords, joinParts, splitForHumanizer, type TextPart } from "./humanizer-parts";
@@ -25,7 +31,10 @@ import { EngineError, type DocClass } from "./types";
 export type StepName = "styles" | "sweep" | "review" | "scan";
 export type RunStatus = "running" | "paused" | "done" | "stopped" | "error";
 
-export const MAX_ROUNDS = 5;
+/** hz_core.py refuses a higher round. A round without the review costs little, and a long text can still pass after round 5. */
+export const MAX_ROUNDS = 10;
+/** After this round the person decides if the run goes on: few texts pass later, and each round is paid. */
+export const ASK_ROUND = 3;
 const MAX_SWEEPS = 6;
 const SWEEP_TARGET = 0.2;
 /** A review has at most 6 Claude calls (hz_core.py: points, check, 2 x repair and check). More: something is wrong. */
@@ -80,6 +89,9 @@ export interface StepAnswer {
 
 export type StepFn = (req: StepRequest, signal: AbortSignal) => Promise<StepAnswer>;
 
+/** What the Claude review says about a version. Missing: nobody checked its meaning. */
+export type Meaning = "kept" | "problem";
+
 export interface Version {
   text: string;
   /** "Original", "Round 1 · style rewrite", "Round 1 · sweep 2", "Round 1 · Claude review" ("Part 2 · " first in a long text) */
@@ -93,6 +105,10 @@ export interface Version {
   /** full AI scan of this version */
   ai_probability?: number;
   class?: DocClass;
+  /** the meaning check of this version (of its part in a long text) */
+  meaning?: Meaning;
+  /** the run ended with this version */
+  best?: boolean;
 }
 
 /** One finished step (the step track and the round chips read it). */
@@ -114,13 +130,17 @@ export interface StepLog {
   seconds?: number;
 }
 
-/** How one part ended: the check of the version that the run keeps. */
+/** How one part ended: the checks of the version that the run keeps. */
 export interface PartResult {
   class: DocClass;
   ai_probability: number;
   /** meaning problems that the review did not repair */
   lost?: string[];
+  meaning?: Meaning;
 }
+
+/** A version of the current part with an AI check. */
+type Checked = PartResult & { body: string; round: number };
 
 export interface HumanizerRun {
   id: number;
@@ -135,10 +155,19 @@ export interface HumanizerRun {
   part: number;
   /** the finished parts */
   results: PartResult[];
-  /** the best checked version of the current part */
-  best: (PartResult & { body: string; round: number }) | null;
-  /** problems that the last review of the current part left */
+  /** the version of the current part with the lowest AI chance (without the ones that the review repaired) */
+  best: Checked | null;
+  /** `best` before the newest version took its place: it is the best again when Claude repairs the newest one */
+  before?: Checked | null;
+  /** the same, of the versions with a meaning check */
+  sure?: Checked | null;
+  /** the meaning check of the current text of the part, and the problems that it left. Missing: not checked. */
+  meaning?: Meaning;
   lost?: string[];
+  /** The last review of the part runs: no round is left, or the person pressed "Check meaning and stop". */
+  last?: "rounds" | "stop";
+  /** The AI check comes before the review. Missing: a run of an older version (humanizer-kept.ts changes it). */
+  checkFirst?: boolean;
   /** the round of the current (or next) step, 1..MAX_ROUNDS */
   round: number;
   /** the current (or next) step */
@@ -166,6 +195,10 @@ export interface HumanizerRun {
   review?: ReviewNotes;
   /** Close was pressed: the scan shows again, and the versions are kept */
   closed?: boolean;
+  /** The part did not pass in ASK_ROUND rounds: the run is paused until the answer (playRun, stopHere or stopNow). */
+  asking?: boolean;
+  /** "Go on" was the answer for the current part. Missing in a run of an older page, also after round 3: it asks too. */
+  goOn?: boolean;
 }
 
 /** The real step function: one engine request (POST /api/engine/humanizer/step). */
@@ -288,6 +321,7 @@ export function startRun(opts: {
     part: 0,
     results: [],
     best: null,
+    checkFirst: true,
     round: 1,
     step: "styles",
     sweep: 1,
@@ -325,7 +359,7 @@ export function humanize(opts: Parameters<typeof startRun>[0]) {
   openRun(opts.original);
   if (!state || !sameText(state.original, opts.original) || (state.status === "stopped" && state.versions.length === 1)) return startRun(opts);
   reopenRun();
-  playRun();
+  if (!state.asking) playRun();
 }
 
 async function loop(runId: number) {
@@ -394,7 +428,7 @@ function apply(ans: StepAnswer) {
   const part = long ? s.part : undefined;
   const prev = s.bodies[s.part];
   let bodies = s.bodies;
-  const versions = [...s.versions];
+  let versions = [...s.versions];
   let cursor = s.cursor;
   const followNewest = cursor === versions.length - 1;
   let text = typeof ans.text === "string" && ans.text.trim() ? ans.text : prev;
@@ -429,11 +463,20 @@ function apply(ans: StepAnswer) {
   }
 
   const patch: Partial<HumanizerRun> = { log: [...s.log, entry], inFlight: false, stepStartedAt: null };
+  if (changed) Object.assign(patch, { meaning: undefined, lost: undefined } satisfies Partial<HumanizerRun>);
+  let { best } = s;
   if (s.step === "review") {
-    patch.lost = ans.lost?.length ? ans.lost : undefined;
+    // A repair that is too long is not used: then the problems are still there.
+    const lost = [...(ans.lost ?? []), ...(ans.changed && !changed ? (ans.fixed ?? []) : [])];
+    patch.lost = lost.length ? lost : undefined;
+    patch.meaning = lost.length ? "problem" : "kept";
     if (!s.points?.length && ans.points?.length) patch.points = ans.points;
     patch.review = ans.review;
+    const [before, after] = [joinParts(s.parts, s.bodies), joinParts(s.parts, bodies)];
+    versions = versions.map((v) => (v.text === after ? { ...v, meaning: patch.meaning } : v.text === before ? { ...v, meaning: "problem" } : v));
+    if (changed && best?.body === prev) best = s.before ?? s.sure ?? null;
   }
+  const now: HumanizerRun = { ...s, ...patch, bodies, versions, cursor, best };
 
   switch (s.step) {
     case "styles":
@@ -443,11 +486,13 @@ function apply(ans: StepAnswer) {
     case "sweep": {
       const again = changed && (ans.ai_probability ?? 1) >= SWEEP_TARGET && s.sweep < MAX_SWEEPS;
       if (again) patch.sweep = s.sweep + 1;
-      else patch.step = "review";
+      else patch.step = "scan";
       break;
     }
     case "review":
-      patch.step = "scan";
+      // Only a text with an AI check gets a review. Without a repair, both checks are there.
+      if (changed || !s.lastScan) patch.step = "scan";
+      else Object.assign(patch, endPart(now, { ...s.lastScan, body: bodies[s.part], lost: patch.lost, meaning: patch.meaning }));
       break;
     case "scan": {
       const cls: DocClass = ans.class ?? ((ans.ai_probability ?? 1) >= 0.5 ? "ai" : "human");
@@ -457,50 +502,77 @@ function apply(ans: StepAnswer) {
       // In a long text the newest version can be of an earlier part (or the original): it keeps its own score.
       if (!long || versions[last].part === s.part) versions[last] = { ...versions[last], ai_probability: p, class: cls };
       patch.lastScan = { round: s.round, class: cls, ai_probability: p, confidence: ans.confidence };
-      const checked = { body: bodies[s.part], round: s.round, class: cls, ai_probability: p, lost: s.lost };
-      const best = !s.best || p <= s.best.ai_probability ? checked : s.best;
-      patch.best = best;
-      if (cls !== "human" && s.round < MAX_ROUNDS) {
-        patch.round = s.round + 1;
-        patch.step = "sweep";
-        patch.sweep = 1;
-        break;
+      // Where no word changed there is no meaning to check.
+      const meaning = s.meaning ?? (bodies[s.part].trim() === s.parts[s.part].body.trim() ? "kept" : undefined);
+      const checked: Checked = { body: bodies[s.part], round: s.round, class: cls, ai_probability: p, lost: s.lost, meaning };
+      if (!best || p <= best.ai_probability) {
+        patch.before = best;
+        best = checked;
       }
-      // The part ends. It did not pass: a long text goes on with the best version of this part.
-      const kept = cls === "human" ? checked : best;
-      if (long && kept.body !== bodies[s.part]) {
-        bodies = bodies.map((body, i) => (i === s.part ? kept.body : body));
-        addVersion({ label: `Part ${s.part + 1} · best version (round ${kept.round})`, round: s.round, step: "scan", class: kept.class, ai_probability: kept.ai_probability });
-      }
-      const results = [...s.results, { class: kept.class, ai_probability: kept.ai_probability, lost: kept.lost }];
-      patch.results = results;
-      if (s.part < s.parts.length - 1) {
-        // The meaning checklist belongs to one part.
-        Object.assign(patch, { part: s.part + 1, round: 1, step: "styles", sweep: 1, points: undefined, review: undefined, best: null, lost: undefined } satisfies Partial<HumanizerRun>);
-        break;
-      }
-      const passed = results.every((r) => r.class === "human");
-      patch.status = "done";
-      patch.outcome = passed ? "human" : "max_rounds";
-      patch.pausing = false;
-      cursor = long || passed ? versions.length - 1 : bestIndex(versions);
+      if (meaning && (!s.sure || p <= s.sure.ai_probability)) patch.sure = checked;
+      const next = { ...now, best };
+      if (cls === "human") Object.assign(patch, meaning ? endPart(next, checked) : { step: "review" });
+      else if (s.last) Object.assign(patch, endPart(next, patch.sure ?? s.sure ?? checked));
+      else if (s.round >= MAX_ROUNDS) Object.assign(patch, lastReview(next, best, "rounds"));
+      else if (s.round >= ASK_ROUND && !s.goOn) Object.assign(patch, { status: "paused", pausing: false, asking: true } satisfies Partial<HumanizerRun>);
+      else Object.assign(patch, nextRound(s));
       break;
     }
   }
-  set({ ...patch, bodies, versions, cursor });
+  set({ bodies, versions, cursor, best, ...patch });
 }
 
-/** The version with the lowest scanned AI chance (the newest one on a tie). */
-export function bestIndex(versions: Version[]): number {
-  let best = versions.length - 1;
-  let bestP = Infinity;
-  versions.forEach((v, i) => {
-    if (typeof v.ai_probability === "number" && v.ai_probability <= bestP) {
-      bestP = v.ai_probability;
-      best = i;
-    }
-  });
-  return best;
+const nextRound = (s: HumanizerRun) => ({ round: s.round + 1, step: "sweep", sweep: 1 }) satisfies Partial<HumanizerRun>;
+
+/** `kept` becomes the newest text of the part. */
+function take(s: HumanizerRun, kept: Checked): Pick<HumanizerRun, "bodies" | "versions" | "cursor"> {
+  const { bodies, versions, cursor } = s;
+  if (kept.body === bodies[s.part]) return { bodies, versions, cursor };
+  const now = bodies.map((body, i) => (i === s.part ? kept.body : body));
+  const long = s.parts.length > 1;
+  const name = kept.body === s.parts[s.part].body ? "original text" : `best version (round ${kept.round})`;
+  const version: Version = {
+    text: joinParts(s.parts, now),
+    label: long ? `Part ${s.part + 1} · ${name}` : name[0].toUpperCase() + name.slice(1),
+    round: s.round,
+    step: "scan",
+    class: kept.class,
+    ai_probability: kept.ai_probability,
+    meaning: kept.meaning,
+    ...(long ? { part: s.part } : {}),
+  };
+  return { bodies: now, versions: [...versions, version], cursor: cursor === versions.length - 1 ? cursor + 1 : cursor };
+}
+
+/** No more rounds for this part: Claude checks the version that the person gets, one time. */
+function lastReview(s: HumanizerRun, kept: Checked, last: NonNullable<HumanizerRun["last"]>): Partial<HumanizerRun> {
+  if (kept.meaning) return endPart({ ...s, last }, kept);
+  const { round, class: cls, ai_probability } = kept;
+  return { ...take(s, kept), step: "review", last, lastScan: { round, class: cls, ai_probability } };
+}
+
+/** The part ends with `kept`, which has both checks (after "Stop now": maybe only the AI check). After a stop the parts
+ *  after it do not run. */
+function endPart(s: HumanizerRun, kept: Checked): Partial<HumanizerRun> {
+  const { bodies, versions, cursor } = take(s, kept);
+  const results = [...s.results, { class: kept.class, ai_probability: kept.ai_probability, lost: kept.lost, meaning: kept.meaning }];
+  const end = versions.length - 1;
+  if (s.part < s.parts.length - 1) {
+    if (s.last === "stop") return { bodies, versions, results, cursor: end, status: "stopped", outcome: "stopped" };
+    // The meaning checklist and the best versions belong to one part.
+    const fresh = { points: undefined, review: undefined, best: null, before: null, sure: null, lost: undefined, meaning: undefined, last: undefined, goOn: undefined };
+    return { ...fresh, bodies, versions, results, cursor, part: s.part + 1, round: 1, step: "styles", sweep: 1 };
+  }
+  const passed = results.every((r) => r.class === "human");
+  return {
+    bodies,
+    versions: versions.map((v, i) => (i === end ? { ...v, best: true } : v)),
+    results,
+    cursor: end,
+    status: "done",
+    outcome: passed ? "human" : "max_rounds",
+    pausing: false,
+  };
 }
 
 /** Pause: the request in flight finishes and is recorded, then the run waits. */
@@ -511,7 +583,7 @@ export function pauseRun() {
   else set({ status: "paused" });
 }
 
-/** Play: go on with the schedule from where it was. After an error it tries the failed step again. */
+/** Play and "Go on": go on with the schedule from where it was. After an error it tries the failed step again. */
 export function playRun() {
   const s = state;
   if (!s) return;
@@ -520,8 +592,24 @@ export function playRun() {
     return;
   }
   if (s.status !== "paused" && s.status !== "error") return;
-  set({ status: "running", pausing: false, error: null });
+  set({ status: "running", pausing: false, error: null, ...(s.asking ? { asking: false, goOn: true, ...nextRound(s) } : {}) });
   void loop(s.id);
+}
+
+/** "Check meaning and stop" after ASK_ROUND rounds: the run ends as after the last round, with the last review of
+ *  the best version. */
+export function stopHere() {
+  const s = state;
+  if (!s?.asking || !s.best) return;
+  set({ status: "running", asking: false, error: null, ...lastReview(s, s.best, "stop") });
+  void loop(s.id);
+}
+
+/** "Stop now" after ASK_ROUND rounds: the run ends with the best version as it is. Nothing more is paid. */
+export function stopNow() {
+  const s = state;
+  if (!s?.asking || !s.best) return;
+  set({ asking: false, error: null, ...endPart({ ...s, last: "stop" }, s.best) });
 }
 
 /** Stop: end the run now (the request in flight is dropped) and keep the versions. */
@@ -579,10 +667,11 @@ export function clearRuns() {
   saveRuns(kept);
   emit();
 }
+onSignOut(clearRuns);
 
 // ---------------------------------------------------------------------------------------------------------------
 // Dev-only mock: localStorage["gpthero:mock-humanizer"] = "1" makes the run use scripted answers (1-2 s each,
-// a few words changed per step, human after round 2). "max": still AI after 5 rounds (round 3 is the best).
+// a few words changed per step, human after round 2). "max": still AI after the last round (round 3 is the best).
 // "fail": the first Claude review fails once (the "Try again" path). Never in production builds.
 
 function mockMode(): string | null {
@@ -622,7 +711,7 @@ function mockRewrite(text: string, seed: number, count: number): string {
   return parts.join("");
 }
 
-/** Scripted answers. Round 1: styles, sweeps 1-3 (the 3rd finds nothing), review, scan AI. Round 2: two sweeps, review without change, scan human. */
+/** Scripted answers. Round 1: styles, sweeps 1-3 (the 3rd finds nothing), scan AI. Round 2: two sweeps, scan human, review with a repair, scan human. */
 export const mockStep: StepFn = (req, signal) =>
   new Promise<StepAnswer>((resolve, reject) => {
     const delay = 1000 + Math.round(Math.random() * 1000);
@@ -646,11 +735,8 @@ export const mockStep: StepFn = (req, signal) =>
         mockFailed = true;
         return reject(new EngineError(502, "llm_failed", "The review model did not answer (mock)."));
       }
-      if (req.step === "review") {
-        if (req.round === 1)
-          return resolve({ ...base, text: mockRewrite(req.text, seed + 1, 2), changed: true, lost: [], fixed: ["Missing: a point of the original (mock)"], points_total: 8, points_kept: 8 });
-        return resolve({ ...base, text: req.text, changed: false, lost: [], points_total: 8, points_kept: 8 });
-      }
+      if (req.step === "review")
+        return resolve({ ...base, text: mockRewrite(req.text, seed + 1, 2), changed: true, lost: [], fixed: ["Missing: a point of the original (mock)"], points_total: 8, points_kept: 8 });
       if (mode === "max") return resolve({ ...base, text: req.text, class: "ai", confidence: "moderate", ai_probability: MOCK_MAX_SCANS[req.round - 1] ?? 0.5 });
       if (req.round === 1) return resolve({ ...base, text: req.text, class: "ai", confidence: "moderate", ai_probability: 0.62 });
       return resolve({ ...base, text: req.text, class: "human", confidence: "moderate", ai_probability: 0.12 });

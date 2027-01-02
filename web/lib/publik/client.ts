@@ -5,6 +5,9 @@
 // The browser never gets a publik key or the app token: only the state, the embed URL (not a secret) and the
 // plan URL, which the server reads fresh at each press.
 
+import type { Left } from "@/lib/scan/humanizer-cost";
+import { startSignOut, watchSignOut } from "./signed-out";
+
 export type PublikState = "loading" | "claimed" | "sign_in" | "unreachable";
 
 export type PublikNotice =
@@ -15,6 +18,8 @@ export interface PublikSnapshot {
   hosted: boolean;
   state: PublikState;
   hasPlan: boolean;
+  /** what the person can still use (readLeft); null: not known */
+  left: Left | null;
   message: string | null;
   embedUrl: string | null;
   claimUrl: string | null;
@@ -39,6 +44,7 @@ let snap: PublikSnapshot = {
   hosted: false,
   state: "claimed",
   hasPlan: false,
+  left: null,
   message: null,
   embedUrl: null,
   claimUrl: null,
@@ -67,6 +73,7 @@ export function initPublik(hosted: boolean, scriptUrl: string) {
   embedScript = scriptUrl;
   if (snap.hosted === hosted) return;
   snap = { ...snap, hosted, state: hosted ? "loading" : "claimed" };
+  if (hosted) watchSignOut();
 }
 
 /** True in the hosted version (only after the provider mounted; false on the server). */
@@ -106,6 +113,20 @@ export function refresh(): Promise<PublikSnapshot> {
     return snap;
   })();
   return inflight;
+}
+
+let leftInflight: Promise<void> | null = null;
+
+/** Read what the person can still use (one request at a time). No answer is no error: the page then says nothing about it. */
+export function readLeft(): Promise<void> {
+  leftInflight ??= fetch("/api/publik/left", { cache: "no-store", credentials: "same-origin" })
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((b: { left?: Left | null } | null) => {
+      leftInflight = null;
+      update({ left: b?.left ?? null });
+    });
+  return leftInflight;
 }
 
 /** The state, read once (the first call loads it). */
@@ -245,9 +266,11 @@ export function handlePublikError(status: number, code: string | undefined, mess
   return false;
 }
 
-/** Sign out of publik in this browser (clears the two cookies). */
+/** Sign out of publik in this browser: clears the two cookies, and the texts and rewrites in every open tab. */
 export async function signOut(): Promise<void> {
+  const done = startSignOut();
   await fetch("/api/publik/signout", { method: "POST", credentials: "same-origin" }).catch(() => null);
-  update({ state: "loading" });
+  update({ state: "loading", left: null });
   await refresh();
+  done();
 }

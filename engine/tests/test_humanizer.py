@@ -328,10 +328,10 @@ def test_a_sentence_ends_before_its_closing_quote(text):
     assert hz_core.split_sentences("".join(want)) == want
 
 
-def test_a_text_without_quotes_has_the_same_pieces_as_before():
+def test_an_english_text_has_the_same_pieces_as_before():
     import random
     old, r = re.compile(r"(?<=[.!?])[\"')\]]?\s+(?=[A-Z\"'(\[])"), random.Random(7)
-    bits = ["The plan works", "it's late", "Écoute", "Über uns", "3 buses", "¿Qué", "see e.g. Smith", "J. Smith", "www.a.com", "one, two", "Wait", "ça va"]
+    bits = ["The plan works", "it's late", "Anna", "3 buses", "see e.g. Smith", "J. Smith", "www.a.com", "one, two", "Wait", "ça va"]
     ends = [". ", "! ", "? ", "... ", "… ", ".\n", ".\n\n", ", ", " - ", ": ", ".", "\u00a0! ", "\n1. "]
     for _ in range(50):
         text = "".join(r.choice(bits) + r.choice(ends) for _ in range(40))
@@ -409,3 +409,78 @@ def test_a_latin_text_is_looked_up_as_before():
     for t in (TEXT, "L’été à Besançon: «Ça coûte 3,50 €»", "Cafe\u0301 u\u0308ber Straße, İzmir, ¿Él? Điều ước", "I ❤️ it, 1️⃣ ﬁrst ² ½ x₂ ™ → “ok”", "𝐁ig ｗide 10 Å ˢᵗ"):
         assert hz_core._norm(t) == old(t)
         assert not hz_core._other_script(t)
+
+
+# ---------------------------------------------------------------- sentences in other languages (Dec 31, 2026)
+LANGS = {
+    "Russian": "Город утвердил новый бюджет. |Мэр обещал отремонтировать мосты в г. Туле до зимы! |Это дорого? |А. С. Петров говорит, что да. |«Мы увидим», сказал он.",
+    "Ukrainian": "Місто затвердило новий бюджет. |Її мер обіцяв полагодити мости до зими… |Чи це дорого? |Є багато питань.",
+    "Greek": "Το συμβούλιο ενέκρινε τον προϋπολογισμό. |Άλλοι λένε ότι είναι ακριβό! |Είναι αλήθεια; |Ο δήμαρχος δεν απάντησε.",
+    "Arabic": "وافق المجلس على الميزانية الجديدة. |هل الخطة مكلفة جدا؟ |يقول د. أحمد إنها مكلفة. |سنرى.",
+    "Hindi": "परिषद ने नया बजट मंज़ूर किया। |क्या यह बहुत महँगा है? |महापौर ने उत्तर नहीं दिया।",
+    "Chinese": "市议会批准了新的预算。|这个计划太贵了吗？！|市长说：“我们会看到。”|他走了。|“这很好。”|大家都同意。",
+    "Japanese": "市議会は予算を承認した。|高すぎる？ |市長は答えなかった！",
+    "Korean": "시의회는 새 예산을 승인했다. |너무 비싼가? |시장은 대답하지 않았다.",
+    "French": "Le conseil a voté le budget. |À la fin, tout le monde est parti. |Écoutez M. Élie Roux. |Où est le maire ? |Étonnant !",
+    "Spanish": "El consejo aprobó el plan. |¿Es muy caro? |¡Sí! |Él no respondió.",
+    "German": "Der Rat hat den Plan beschlossen. |Über die Kosten spricht niemand. |Ärgerlich ist das für uns.",
+    "Polish": "Rada przyjęła budżet. |Świat patrzy. |Łódź czeka na nowe mosty.",
+}
+
+
+@pytest.mark.parametrize("name", LANGS)
+def test_a_sentence_ends_in_every_language(name):
+    want = LANGS[name].split("|")
+    assert hz_core.split_sentences("".join(want)) == want
+
+
+@pytest.mark.parametrize("name", LANGS)
+def test_a_sweep_does_not_lose_sentences(monkeypatch, name):
+    """Fake LLM: it writes only the first part of a "sentence" that holds more than one. The detector likes short texts."""
+    text = " ".join([LANGS[name].replace("|", "")] * 3)
+    score = lambda t: {"score": len(t), "p": 0.9, "logit": 0.0, "key": len(t)}
+    monkeypatch.setattr(hz_core, "quick_score", score)
+    monkeypatch.setattr(hz_core.backend, "score_logits", lambda ts: [1.0] * len(ts))
+
+    def fake(messages, **k):
+        if "SENTENCES:" not in messages[1]["content"]:
+            return _J(content=messages[1]["content"][: len(text) // 2])  # the rewrite of the whole text
+        items = re.findall(r"(?m)^(\d+)\. (.*)$", messages[1]["content"].split("SENTENCES:\n")[1])
+        one = lambda s: sum(x.strip() in s for x in LANGS[name].split("|")) < 2
+        return _J({"items": [{"n": int(n), "rewrites": [s if one(s) else s[: len(s) * 6 // 10]]} for n, s in items]})
+
+    monkeypatch.setattr(hz_core, "chat", fake)
+    out = hz_core.sweep_once(text)["text"]
+    assert [x for x in LANGS[name].split("|") if out.count(x.strip()) < 3] == []
+
+
+def test_a_rewrite_that_drops_sentences_is_not_used(monkeypatch):
+    def first(src, answer):
+        monkeypatch.setattr(hz_core, "chat", lambda m, **k: _J({"items": [{"n": 1, "rewrites": [answer]}]}))
+        return hz_core.alternatives("", [src])[0]
+    # No capital letters and no sentence marks that the code knows: the piece holds more than one sentence.
+    low = "the council voted. nobody was glad. the mayor left early. we all went home then. it was late."
+    assert first(low, "the council voted and the mayor left early, so we all went home.") == []
+    assert first(low, "the council voted. no one was glad. the mayor left. we went home. it was late.") != []
+    # A script without spaces: half of the characters are gone.
+    chinese = "市议会在星期二批准了新的预算，市长答应在冬天以前修好所有的旧桥和学校"
+    assert first(chinese, "市议会批准了预算") == []
+    assert first(chinese, "市议会星期二通过了新预算，市长说冬天以前会修好旧桥和学校") != []
+    assert not hz_core.keeps_content(chinese, chinese[:12])
+    # One English sentence can still become short, and a short form is no sentence end.
+    assert first("The U.S. and the U.K. signed the new treaty on trade and travel today.", "The two countries signed it today.") != []
+
+
+def test_the_page_and_the_engine_know_the_same_number_of_rounds(monkeypatch):
+    """The page runs up to MAX_ROUNDS rounds. The engine refuses a higher round."""
+    import asyncio
+    from features.humanizer import router
+    from litmus_engine.detect import DetectError
+
+    page = (Path(__file__).parents[2] / "web/lib/scan/humanizer-run.ts").read_text()
+    assert f"export const MAX_ROUNDS = {hz_core.MAX_ROUNDS};" in page
+    monkeypatch.setattr(hz_core, "run_step", lambda original, text, step, round_no, *_: {"round": round_no})
+    ask = lambda n: asyncio.run(router.step(router.StepRequest(original=TEXT * 9, text=TEXT * 9, step="sweep", round=n)))
+    assert ask(10) == {"round": 10}
+    with pytest.raises(DetectError, match="1 to 10"):
+        ask(11)

@@ -5,6 +5,7 @@
 // /scan. The finished scan is also kept in sessionStorage (reload-safe).
 
 import { useSyncExternalStore } from "react";
+import { onSignOut } from "@/lib/publik/signed-out";
 import { askChance, isAsked } from "./ask-rule";
 import { detect, errorMessage } from "./engine";
 import { countText, labelPrefs, recordScan, type InputKind, type SourceAnswer } from "./labels";
@@ -239,11 +240,20 @@ export function scanBack() {
   if (current?.back) set(current.back);
 }
 
-/** Sign-out: the scan before this one goes away with its versions. */
-export function forgetBack() {
-  load();
-  if (current?.back) set({ ...current, back: undefined });
+/** Sign-out: the next person in this tab must not see the text. A scan in flight ends. */
+export function clearScan() {
+  controller?.abort();
+  controller = null;
+  current = null;
+  loaded = true;
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    /* blocked: nothing was stored */
+  }
+  emit();
 }
+onSignOut(clearScan);
 
 export function useScan(): ScanRecord | null {
   return useSyncExternalStore(

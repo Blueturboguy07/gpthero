@@ -19,7 +19,7 @@ Each line below was run with real input on 2026-12-13.
 |---|---|---|
 | AI detector | `/`, `/scan` | Scans 250 to 60,000 characters. Verdict, AI / mixed / human split, sentence highlights, Advanced statistics, AI Vocab view. PDF, DOCX and TXT upload. |
 | Plagiarism | `/plagiarism-checker` | Searches the open web with keyless search, matches passages (winnowing + seed-extend), shows sources and matched words. |
-| Humanizer | `/humanizer` | The button Humanize scans the text and starts a live run of up to 5 rounds (in any result, "Humanize this text" does the same): style rewrites, sentence sweeps, a meaning check by Claude, and a full AI scan, until the scan says human. Pause, play, undo, redo and revert. See "Humanizer meaning check" below and `docs/humanizer-steps.md`. |
+| Humanizer | `/humanizer` | The button Humanize scans the text and starts a live run of up to 10 rounds (in any result, "Humanize this text" does the same): style rewrites, sentence sweeps and a full AI scan, until the scan says human, and then a meaning check by Claude. After round 3 the run asks before it goes on. Pause, play, undo, redo and revert. See "Humanizer meaning check" below and `docs/humanizer-steps.md`. |
 | Grammar | `/grammar-check`, `/grammar-check/editor` | Harper rules in the browser plus the local model; Accept and Dismiss per issue. |
 | AI vocabulary | `/ai-vocabulary` | Marks 6,435 words and phrases that language models use much more often than people. |
 | Expert feedback | `/expert-feedback`, `/expert-feedback/review`, `/expert-feedback/grade` | Rubric review with scores per criterion and comments tied to sentences. 16 reviewer templates, custom reviewers, batch grading. |
@@ -87,7 +87,11 @@ cd .. && python -m pytest -q engine/tests
 
 ## Humanizer meaning check
 
-The review step of each humanizer round checks that the rewrite still says what the original says.
+The review step checks that the rewrite still says what the original says. It runs only when a round passes the AI scan,
+or one time at the end for the best version when no round passes. After a repair the AI scan runs again, and when the
+text does not pass any more, the rounds go on. A run that ends gives a version with both checks. Every other version
+says "Meaning not checked". After round 3 a person can also press "Stop now": the run ends with the best version, without
+this check.
 It does not look for faults to find. It works from a fixed checklist and needs evidence for each flag.
 
 1. Claude lists the points of the original once per run, each with an exact quote (temperature 0).

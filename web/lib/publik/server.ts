@@ -6,10 +6,12 @@
 //     an encrypted cookie) and passes it to every function here. A store holds one person only.
 //   - trackActive() takes a `defer` function for the network call (the route passes Next's `after`), because the
 //     cookie store must be written before the answer leaves, and the telemetry call must not hold the answer.
+//   - leftFor(): what a person can still use, for the line before a rewrite (lib/scan/humanizer-cost.ts).
 //   - No gatePage(): the pages of the app show the sign-in themselves (components/publik/publik-provider.tsx).
 // The server holds the app token and one publik key per person. The browser gets neither, ever.
 // Never import this file into a client component.
 import { createHmac } from "node:crypto";
+import type { Left } from "@/lib/scan/humanizer-cost";
 import pkg from "../../package.json";
 
 export const APP_SLUG = "gpthero";
@@ -169,6 +171,15 @@ export async function planFor(store: PublikStore, userId: string): Promise<{ ins
   if (!u) return { insideUrl: null, url: null };
   const w = (await readWallet(u.key).catch(() => null))?.wallet ?? null;
   return { insideUrl: insideUrlOf(w), url: w?.top_up_url ?? u.topUpUrl };
+}
+
+/** What this person can still use, read now. Null: not signed in, or publik did not say. */
+export async function leftFor(store: PublikStore, userId: string): Promise<Left | null> {
+  const u = await store.get(userId);
+  const w = u?.claimed ? (await readWallet(u.key).catch(() => null))?.wallet : null;
+  if (typeof w?.balance_micros !== "number") return null;
+  const plan = w.plan?.kind === "plan" ? Number(w.week?.budget_micros) || 0 : 0;
+  return { left: w.balance_micros, plan, planLeft: Math.max(0, plan - (Number(w.week?.used_micros) || 0)) };
 }
 
 // ---------- usage counting: /skills/telemetry.md sections 3-5, from the server ----------

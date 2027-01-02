@@ -22,7 +22,7 @@ registerHooks({
     if (url.startsWith("data:") || url.includes("node_modules") || !/\.(tsx?|json)$/.test(url)) return next(url, context);
     // These tests render on the server: the humanizer run must show there too.
     const source = readFileSync(new URL(url), "utf8").replace("subscribe, getRun, () => null", "subscribe, getRun, getRun");
-    if (url.endsWith(".json")) return { format: "json", source, shortCircuit: true };
+    if (url.endsWith(".json")) return { format: "module", source: `const json = ${source}; export default json; export const { version } = json;`, shortCircuit: true };
     const compilerOptions = { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 };
     return { format: "module", source: ts.transpileModule(source, { compilerOptions }).outputText, shortCircuit: true };
   },
