@@ -40,7 +40,7 @@ export const STUDENTS: Audience = {
   faq: [
     ...SHORT_FAQ(["what-is-litmus", "accuracy", "false-positives", "paraphrase", "privacy", "cost"]),
     { q: "What should I do if a part of my work is flagged?", a: "Read the highlighted sentences, rewrite them in your own words, and scan again. Keep your drafts and your replay as a record of how the work grew." },
-    { q: "Does GPTHero work on my phone?", a: "The web app works in a phone browser when your phone can reach the computer that runs GPTHero." },
+    { q: "Does GPTHero work on my phone?", a: isHosted() ? "Yes. GPTHero works in the browser of your phone." : "The web app works in a phone browser when your phone can reach the computer that runs GPTHero." },
   ],
 };
 

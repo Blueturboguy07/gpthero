@@ -65,7 +65,7 @@ export function AccountSettings() {
         <Avatar className="size-[42px]" />
         <div className="min-w-0">
           <p className="truncate text-[18px] font-semibold leading-6 text-ink" data-testid="account-name">{name}</p>
-          <p className="truncate text-[13px] text-muted">Your name is stored in a file on the computer that runs GPTHero.</p>
+          <p className="text-[13px] leading-5 text-muted">{isHostedClient() ? "Your name is stored on GPTHero's server for a while." : "Your name is stored in a file on the computer that runs GPTHero."}</p>
         </div>
       </SettingsCard>
 

@@ -115,3 +115,17 @@ test("a phone never shows the open menu before the page knows its width", async 
   assert.doesNotMatch(first, /fixed inset-0/, "no grey cover");
   assert.match(/<aside[^>]*>/.exec(first)[0], /max-sm:hidden/);
 });
+
+test("the hosted site does not say that a name is on the computer that runs GPTHero", async () => {
+  const publik = await import("../lib/publik/client.ts");
+  const { AccountSettings } = await import("../components/dashboard/settings-account.tsx");
+  const { DashboardProvider } = await import("../components/dashboard/context.tsx");
+  const account = () => words(html(createElement(DashboardProvider, { initialRailOpen: true }, createElement(AccountSettings)), "/dashboard/settings"));
+  assert.match(account(), /on the computer that runs GPTHero/);
+  publik.initPublik(true, "");
+  try {
+    assert.doesNotMatch(account(), /computer/);
+  } finally {
+    publik.initPublik(false, "");
+  }
+});
