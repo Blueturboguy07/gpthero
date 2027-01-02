@@ -260,7 +260,7 @@ export function WritingStudio({
           value={tab}
           onChange={(k) => switchTab(k as StudioTab)}
           items={tabItems}
-          className="shrink-0 max-[479px]:[&>button>span:first-child]:hidden [&>button]:gap-1 [&>button]:px-0.5"
+          className="shrink-0 max-[479px]:[&>button>span:first-child]:hidden max-[359px]:[&>button]:tracking-normal [&>button]:gap-1 [&>button]:px-0.5"
         />
       ) : null}
       <div className="relative min-h-0 flex-1 lg:overflow-y-auto">

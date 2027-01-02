@@ -167,7 +167,7 @@ export function GradePapers({ initialReviewerId }: { initialReviewerId?: string 
               <span className="text-[22px] font-medium">1</span> Choose your assignment
             </h2>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label className="relative min-w-0 flex-1">
+              <label className="relative min-w-0 flex-1 max-sm:basis-full">
                 <span className="sr-only">Assignment</span>
                 <select
                   value={reviewer?.id ?? ""}
