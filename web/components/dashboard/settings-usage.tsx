@@ -6,6 +6,7 @@ import { fmtNum } from "@/lib/dashboard/format";
 import type { Usage, UsagePeriod } from "@/lib/dashboard/types";
 import { cn } from "@/lib/cn";
 import { SectionTitle, SettingsCard } from "./settings-shell";
+import { OwnKeyLine } from "./own-key-line";
 import { isHostedClient } from "@/lib/publik/client";
 
 function Switch<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: [T, string][]; label: string }) {
@@ -81,6 +82,7 @@ export function UsageSettings() {
           </div>
         </div>
         <p className="mt-3 text-[12px] text-muted">{isHostedClient() ? "These numbers count the scans saved in the dashboard. publik bills each scan to your publik balance." : "These numbers count the scans saved in the dashboard on this computer. GPTHero has no word limit."}</p>
+        {isHostedClient() ? <OwnKeyLine /> : null}
       </SettingsCard>
 
       <SectionTitle className="mt-12">Scan results</SectionTitle>
