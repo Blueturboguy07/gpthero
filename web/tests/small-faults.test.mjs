@@ -93,3 +93,17 @@ test("words that were typed and not scanned come back after a reload, for the sa
   keepTyped("result", "");
   assert.deepEqual([typedDraft("result"), map.size], [null, 0]);
 });
+
+test("a text on the dashboard goes along to the Humanizer, and stays on the dashboard", async () => {
+  const { Sidebar } = await import("../components/dashboard/sidebar.tsx");
+  const { DashboardProvider } = await import("../components/dashboard/context.tsx");
+  const open = (path) => html(createElement(DashboardProvider, { initialRailOpen: true }, createElement(Sidebar)), path);
+  map.set("litmus:dashboard-draft", JSON.stringify({ title: "", text: "My words." }));
+  open("/dashboard");
+  links.get("/humanizer")();
+  assert.equal(kept("litmus:typed-scanner").text, "My words.");
+  assert.equal(kept("litmus:dashboard-draft").text, "My words.");
+  // From another page of the dashboard no text goes along.
+  open("/dashboard/settings");
+  assert.equal(links.get("/humanizer"), undefined);
+});

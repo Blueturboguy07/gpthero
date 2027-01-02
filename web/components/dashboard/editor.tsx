@@ -10,6 +10,7 @@ import { HANDOFF_KEY } from "@/components/scan/source-tabs";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/dashboard/client";
 import { countWords, fmtNum } from "@/lib/dashboard/format";
+import { DRAFT_KEY } from "@/lib/dashboard/draft";
 import { availability, runScan, type Availability, type RunProgress } from "@/lib/dashboard/scans";
 import { MAX_TEXT_CHARS, type FeatureKey } from "@/lib/dashboard/types";
 import { extract, errorMessage } from "@/lib/scan/engine";
@@ -17,7 +18,6 @@ import { useDashboard } from "./context";
 import { ScanPanel } from "./scan-panel";
 
 const MIN_CHARS = 250;
-const DRAFT_KEY = "litmus:dashboard-draft";
 /** Typing that pauses less than this joins the same undo step (up to BURST_MAX_MS in total). */
 const BURST_GAP_MS = 1000;
 const BURST_MAX_MS = 5000;
