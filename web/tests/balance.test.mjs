@@ -173,6 +173,27 @@ test("a component that asks if the version is hosted runs in the browser", () =>
   assert.deepEqual(wrong, []);
 });
 
+test("one read after one scan, also when the balance is older than 30 s and other parts of the page look", async (t) => {
+  const p = await page();
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000_000 });
+  p.publik.freshLeft();
+  await tick();
+  assert.equal(p.reads, 1);
+  t.mock.timers.tick(60_000);
+  await p.publik.spending(async () => p.publik.freshLeft());
+  t.mock.timers.tick(1000);
+  p.publik.freshLeft(); // the result opens
+  await tick();
+  assert.equal(p.reads, 1, "the scan is not in the balance yet");
+  t.mock.timers.tick(2000);
+  await tick();
+  assert.equal(p.reads, 2);
+  t.mock.timers.tick(31_000);
+  p.publik.freshLeft();
+  await tick();
+  assert.equal(p.reads, 3, "later the page looks again as always");
+});
+
 test("another person signs in in another tab: this tab shows the new balance at once", async () => {
   const p = await page();
   const local = new Map();

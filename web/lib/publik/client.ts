@@ -163,9 +163,11 @@ export function readLeft(): Promise<void> {
   return (leftInflight = mine);
 }
 
-/** For the balance on the page: when it shows, and when the person comes back to the tab. At most one time in 30 s. */
+/** For the balance on the page and the line about the cost: when they show, and when the person comes back to the tab. At most
+ *  one time in 30 s. While something costs credit, the number on the page stays: the read after it is enough (spending). */
 export function freshLeft() {
-  if (snap.state === "claimed" && Date.now() - snap.leftAt > 30_000) void readLeft();
+  if (snap.state !== "claimed" || Date.now() - snap.leftAt <= 30_000) return;
+  if (!snap.leftAt || !(paying || paid)) void readLeft();
 }
 
 let paying = 0;
@@ -180,7 +182,11 @@ export async function spending<T>(work: () => Promise<T>): Promise<T> {
   try {
     return await work();
   } finally {
-    if (--paying === 0) paid = setTimeout(() => void (snap.state === "claimed" && readLeft()), 3000);
+    if (--paying === 0)
+      paid = setTimeout(() => {
+        paid = undefined;
+        if (snap.state === "claimed") void readLeft();
+      }, 3000);
   }
 }
 
