@@ -40,7 +40,7 @@ export function BalanceLink({ className }: { className?: string }) {
       data-testid="balance-link"
       className={cn(
         "no-print inline-flex h-8 items-center gap-1.5 whitespace-nowrap rounded-full px-2 text-[12px] font-medium tabular-nums hover:bg-black/5 focus-ring",
-        left && balanceLevel(left) !== "ok" && "bg-ai-100 px-3 text-ai-700",
+        left && balanceLevel(left) !== "ok" && "bg-ai-100 px-3 text-ai-700 hover:bg-ai-100! hover:opacity-80", // the hover color of the dark bar hides these words
         className,
       )}
     >
