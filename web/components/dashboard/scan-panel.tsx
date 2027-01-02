@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Check, Loader2 } from "lucide-react";
 import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "@/components/scan/icons";
 import { cn } from "@/lib/cn";
@@ -79,6 +80,13 @@ export function ScanPanel({ selected, onToggle, available, words, scanning, prog
             );
           })}
         </div>
+        <p className="px-6 pb-4 text-center text-[14px] leading-5 text-muted" data-testid="scan-panel-humanizer">
+          To rewrite a text, open the{" "}
+          <Link href="/humanizer" className="rounded-sm font-medium text-ink underline underline-offset-2 hover:opacity-70 focus-ring">
+            Humanizer
+          </Link>
+          .
+        </p>
       </div>
       <div className="sticky bottom-0 w-full shrink-0 bg-cream/80 px-6 py-4 shadow-[0_-1px_2px_0_rgba(0,0,0,0.1)] backdrop-blur-[8px]">
         <div className="flex w-full flex-col items-center gap-2">

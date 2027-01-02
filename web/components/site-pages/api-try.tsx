@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useHosted } from "@/components/publik/publik-provider";
-import { handlePublikError, requireSignIn } from "@/lib/publik/client";
+import { handlePublikError, requireSignIn, spending } from "@/lib/publik/client";
 
 const SAMPLE =
   "The committee reviewed the proposal carefully and decided that the budget for the new library wing should be approved after a second round of public comments, which will be held in the spring. Several residents raised concerns about parking, noise and the removal of two old trees near the entrance, and the architects promised to revise the plan.";
@@ -19,7 +19,7 @@ export function ApiTry() {
     setBusy(true);
     setOut("");
     try {
-      const r = await fetch("/api/engine/detect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, options: { sentences: false, paragraphs: false, stats: false } }) });
+      const r = await spending(() => fetch("/api/engine/detect", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text, options: { sentences: false, paragraphs: false, stats: false } }) }));
       const j = await r.json();
       if (!r.ok) handlePublikError(r.status, j?.error?.code, j?.error?.message, true);
       setOut(`HTTP ${r.status}\n` + JSON.stringify(j, null, 2));

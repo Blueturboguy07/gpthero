@@ -2,7 +2,7 @@
 // Next.js proxy at /api/engine/<path> (never to the engine port directly).
 
 import { NOT_ENGLISH } from "./analysis";
-import { handlePublikError, isHostedClient, requireSignIn, SIGN_IN_MESSAGE } from "@/lib/publik/client";
+import { handlePublikError, isHostedClient, requireSignIn, SIGN_IN_MESSAGE, spending } from "@/lib/publik/client";
 import { stopIfSignedOut } from "@/lib/publik/signed-out";
 import {
   EngineError,
@@ -58,13 +58,16 @@ export async function engineFetch<T = unknown>(
   }
   const method = init.method || (body ? "POST" : "GET");
   await gateAction(method);
+  const run = () => send<T>(path, method, { headers, body, signal: init.signal });
+  return method === "GET" ? run() : spending(run);
+}
+
+async function send<T>(path: string, method: string, init: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`${ENGINE_BASE}/${path.replace(/^\/+/, "")}`, {
       method,
-      headers,
-      body,
-      signal: init.signal,
+      ...init,
     });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;

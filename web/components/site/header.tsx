@@ -11,6 +11,7 @@ import { NavLink } from "./nav-link";
 import { GPTHeroMark, Wordmark } from "./wordmark";
 import { usePublik } from "@/components/publik/publik-provider";
 import { BugButton } from "@/components/report/bug-button";
+import { BalanceLink } from "@/components/publik/balance";
 
 /**
  * Site header (ui-spec.md section b): fixed 56px bar with the Humanizer and two outside links (the repo, the creator),
@@ -61,6 +62,7 @@ export function SiteHeader() {
           </div>
 
           <div className="ml-auto flex items-center xl:ml-0 xl:gap-4">
+            <BalanceLink className={cn("max-sm:hidden max-xl:mr-3", dark && "hover:bg-white/15")} />
             <BugButton dark={dark} className="mr-2 xl:mr-0" />
             <div className="hidden items-center gap-4 xl:flex">
               <Link
@@ -134,6 +136,7 @@ function SubBrandHeader() {
             <span className="text-[14px] text-muted max-sm:hidden">by GPTHero</span>
           </Link>
           <div className="flex items-center gap-2">
+            <BalanceLink className="max-sm:hidden" />
             <BugButton />
             <Link href="/" className="hidden h-9 items-center rounded-full px-4 text-[14px] text-ink hover:bg-black/5 sm:inline-flex">
               GPTHero home
@@ -179,6 +182,7 @@ function MobileSheet({ onClose }: { onClose: () => void }) {
               {l.label}
             </NavLink>
           ))}
+          <BalanceLink className="mt-4 text-[16px]" />
         </nav>
       </div>
     </div>

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BarChart3, BookOpen, Code2, FolderOpen, HelpCircle, MessageSquare, MoreHorizontal, Plus, Settings, Sparkles, Mail } from "lucide-react";
+import { BarChart3, BookOpen, Code2, FolderOpen, HelpCircle, MessageSquare, MoreHorizontal, Plus, Settings, Sparkles, Mail, Wand2 } from "lucide-react";
 import { GPTHeroMark } from "@/components/site/wordmark";
 import { cn } from "@/lib/cn";
 import { useDashboard } from "./context";
@@ -95,6 +95,9 @@ export function Sidebar() {
           </div>
           <nav aria-label="Navigation sidebar" className="flex w-full flex-1 flex-col">
             <ul className="flex flex-1 flex-col items-center gap-1 sm:gap-2">
+              <li>
+                <RailItem href="/humanizer" label="Humanizer" tid="sidebar-humanizer" icon={<Wand2 className="size-5" strokeWidth={1.75} />} />
+              </li>
               <li>
                 <RailItem href="/dashboard/scans" label="Scans" icon={<FolderOpen className="size-5" strokeWidth={1.75} />} active={isScans} onClick={close} />
               </li>

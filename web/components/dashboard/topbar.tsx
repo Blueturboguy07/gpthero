@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { BugButton } from "@/components/report/bug-button";
+import { BalanceLink } from "@/components/publik/balance";
 import { usePathname } from "next/navigation";
 import { useRef } from "react";
 import { PanelLeft } from "lucide-react";
@@ -99,6 +100,7 @@ export function TopBar() {
       </div>
       <div className="flex shrink-0 items-center gap-2 sm:gap-4">
         <WordsScanned className="hidden sm:block" />
+        <BalanceLink className="max-sm:hidden" />
         <BugButton />
         <Tooltip content="Settings" side="bottom" width={84}>
           <Link href="/dashboard/settings/account" aria-label="Settings" data-testid="settings-button" className="block rounded-full focus-ring">

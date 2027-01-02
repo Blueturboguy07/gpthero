@@ -2,7 +2,7 @@
 
 // Sign in with publik in the browser (hosted version). The root layout renders <PublikProvider hosted embedScript>
 // with the server's flag; in the local version (hosted false) nothing here shows and nothing loads.
-//   usePublik()     {hosted, state, hasPlan, left, signIn(), getPlan(), refresh(), requireSignIn()}
+//   usePublik()     {hosted, state, hasPlan, left, leftAt, signIn(), getPlan(), refresh(), requireSignIn()}
 //   useHosted()     the flag alone
 //   <PublikGate>    a centered "Sign in with publik" card in place of its children until the person signed in
 //   The notice      "Get a plan" after a 402, "publik is not reachable" with Retry, or a sign-out that did not work
@@ -50,7 +50,7 @@ function useSnapshot(): PublikSnapshot {
 
 export function usePublik() {
   const s = useSnapshot();
-  return { hosted: s.hosted, state: s.state, hasPlan: s.hasPlan, left: s.left, message: s.message, framing: s.framing, signIn, getPlan, refresh, requireSignIn };
+  return { hosted: s.hosted, state: s.state, hasPlan: s.hasPlan, left: s.left, leftAt: s.leftAt, message: s.message, framing: s.framing, signIn, getPlan, refresh, requireSignIn };
 }
 
 export function useHosted(): boolean {

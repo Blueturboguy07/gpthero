@@ -2,10 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Check, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2, X } from "lucide-react";
+import { AlertCircle, Check, Copy, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
+import { useCopyText } from "./copy-text";
 import { beforeLosingWords } from "./typed-words";
 import { useHosted } from "@/components/publik/publik-provider";
 import { pct } from "@/lib/scan/analysis";
@@ -172,6 +173,7 @@ export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: s
   const router = useRouter();
   const ended = run.status === "done" || run.status === "stopped";
   const selected = run.versions[run.cursor];
+  const copy = useCopyText();
   const stages = stagesOf(run);
   const steps = (
     <ol className="flex flex-col gap-0.5 rounded-lg bg-sand/60 p-1.5" aria-label={`Steps of round ${run.round}`}>
@@ -229,6 +231,9 @@ export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: s
             <div className="-mt-1 flex flex-wrap items-center gap-2">
               <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={() => beforeLosingWords(scanSelected)} disabled={run.cursor === 0} arrow>
                 Scan this version
+              </Button>
+              <Button data-testid="humanize-copy" variant="white" size="md" onClick={() => void copy(selected.text)} icon={<Copy className="size-4" strokeWidth={1.75} aria-hidden />}>
+                Copy this text
               </Button>
               <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
                 Close

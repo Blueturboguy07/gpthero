@@ -1,5 +1,6 @@
-// GET /api/publik/left: what this person can still use, for the line before a rewrite (hosted version, lib/scan/humanizer-cost.ts).
-// Read fresh from GET /wallet. {left: null}: not signed in, or publik did not say. The page shows a share, never an amount.
+// GET /api/publik/left: what this person can still use (hosted version), for the balance on the page (lib/publik/balance.ts) and
+// the line before a rewrite (lib/scan/humanizer-cost.ts). Read fresh from GET /wallet with the key of the person, which stays
+// here. {left: null}: not signed in, or publik did not say.
 import { sessionFrom } from "@/lib/publik/cookie-store";
 import { serverNotReady } from "@/lib/publik/guard";
 import { isHosted } from "@/lib/publik/hosted";
