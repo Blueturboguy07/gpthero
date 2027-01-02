@@ -70,7 +70,7 @@ export default function ScanPage() {
         <span className="hidden h-5 w-px bg-line sm:block" />
         <h1 className="min-w-0 flex-1 truncate text-[16px] font-medium text-ink">{scan ? scan.title : "New scan"}</h1>
         <span className="hidden rounded-full bg-gray-75 px-2.5 py-1 text-label-xs text-muted md:inline" title="This scan stays in this browser tab only.">Not saved to the dashboard</span>
-        <BalanceLink className="max-sm:hidden" />
+        <BalanceLink className="max-lg:hidden" />
         <BugButton />
         <Link href="/dashboard" onClick={leave("/dashboard")} className={buttonClass("ghost", "sm", "hidden sm:inline-flex")}>
           <LayoutDashboard className="size-4" strokeWidth={1.75} /> <span className="max-sm:sr-only">Dashboard</span>

@@ -36,7 +36,7 @@ export function balanceNote(b: Balance): string | null {
   const level = balanceLevel(b);
   const first =
     level === "empty"
-      ? `There is not enough left for a rewrite. ${b.onPlan ? "Add credit, or wait until your plan starts again." : "Add credit or take a plan to go on."}`
+      ? `There is not enough left for a rewrite. ${b.onPlan ? "Add credit to go on now." : "Add credit or take a plan to go on."}`
       : level === "low"
         ? `This can be too little for a rewrite of ${WORDS} words. A scan uses much less.`
         : !b.extra

@@ -39,7 +39,10 @@ export function DashboardProvider({ children, initialRailOpen }: { children: Rea
   }, []);
   useEffect(() => {
     // Load after the first paint (no synchronous setState in the effect).
-    const t = window.setTimeout(() => void refresh(), 0);
+    const t = window.setTimeout(() => {
+      if (window.innerWidth < 640) setRailOpen(false); // on a phone the open rail covers the page
+      void refresh();
+    }, 0);
     return () => window.clearTimeout(t);
   }, [refresh]);
 
