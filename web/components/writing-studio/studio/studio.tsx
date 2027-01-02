@@ -347,7 +347,7 @@ export function WritingStudio({
               </div>
             </div>
             {empty ? (
-              <div className="pointer-events-none absolute inset-x-0 bottom-[56px] px-6">
+              <div className="pointer-events-none absolute inset-x-0 bottom-[92px] px-6">
                 <div
                   className={cn(
                     "pointer-events-auto mx-auto flex max-w-[1000px] flex-wrap items-center justify-center gap-3 rounded-lg border border-dashed border-blue-400/50 bg-blue-50 px-4 py-6",
@@ -378,7 +378,7 @@ export function WritingStudio({
                 e.target.value = "";
               }}
             />
-            <div className="flex h-9 shrink-0 items-center justify-center gap-2 text-[12px] text-muted">
+            <div className="flex h-9 shrink-0 items-center justify-center gap-2 px-3 text-[12px] text-muted">
               {chars < MIN_CHARS ? <span>Enter at least {MIN_CHARS} characters to check</span> : null}
               <span className="rounded-full bg-gray-50 px-2 py-0.5 tabular-nums ring-1 ring-inset ring-gray-75">
                 {text.length.toLocaleString("en-US")} characters · {countWords(text).toLocaleString("en-US")} words
