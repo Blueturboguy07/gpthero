@@ -450,7 +450,7 @@ function SimpleView({ run, cost, onNew, onScan, textBeside }: { run: HumanizerRu
         <div
           data-testid="humanize-text"
           role="region"
-          aria-label={run.cursor ? "Your new text" : "Your original text"}
+          aria-label={sameText(shown.text, run.original) ? "Your original text" : "Your new text"}
           tabIndex={0}
           className={cn("max-h-[45svh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line px-3 py-2.5 text-[15px] leading-6 text-ink focus-ring", textBeside && "lg:hidden")}
         >
@@ -586,7 +586,8 @@ function meaningEnd(run: HumanizerRun): string {
 export function endWords(run: HumanizerRun): { title: string; body: string; good?: boolean; lost?: string[] } {
   const v = run.versions[run.cursor];
   const passed = run.outcome === "human";
-  if (run.versions.length === 1) {
+  // The best version can be the original text: then it must not look like a new one.
+  if (run.versions.length === 1 || (v.best && sameText(v.text, run.original))) {
     if (run.outcome === "stopped") return { title: "Stopped", body: "There is no new text. Your text is not changed." };
     if (passed) return { title: "Your text passed the AI check as it is", body: "GPTHero did not change it.", good: true };
     return { title: "This text did not pass the AI check", body: "GPTHero found no better text. Your text is not changed." };

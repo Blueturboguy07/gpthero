@@ -131,6 +131,19 @@ test("a meaning problem that Claude did not repair shows with its words, without
   assert.match(words(panel()), /Claude still found a problem\. .*Missing: the price is 40 dollars/);
 });
 
+test("when the original stays the best text, the page does not call it a new text", async () => {
+  // Round 1 finds nothing better. The rounds after it make the text worse.
+  const stepFn = async (req) => {
+    if (req.step === "scan") return { ...req, class: "ai", ai_probability: req.round > 1 ? 0.95 : 0.8 };
+    return { ...req, text: req.round > 1 ? `Worse words ${req.round}.` : req.text, changed: req.round > 1, ai_probability: 0.1 };
+  };
+  run.startRun({ original: ORIGINAL, stepFn });
+  await settled();
+  run.stopNow();
+  assert.match(words(panel()), /The old words of a person\. This text did not pass the AI check GPTHero found no better text\. Your text is not changed\./);
+  assert.match(panel(), /aria-label="Your original text"/);
+});
+
 test("an error, no credit and the daily limit say what to do, and Stop stays", async () => {
   const fails = [
     ["insufficient_credit", "", /Your balance is too low to go on .*Add credit to your publik balance, then press Try again\./],
