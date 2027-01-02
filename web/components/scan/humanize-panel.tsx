@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { AlertCircle, Check, Copy, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2, X } from "lucide-react";
+import { AlertCircle, Check, ChevronDown, Copy, Pause, Play, Redo2, RotateCcw, Square, Undo2, Wand2, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
@@ -30,6 +30,7 @@ import {
   type StepName,
   type Version,
 } from "@/lib/scan/humanizer-run";
+import { showDetails, useDetails } from "@/lib/scan/humanizer-view";
 
 export const REPLACE_LINE = "A new rewrite replaces these versions.";
 
@@ -54,6 +55,14 @@ const STEP_NAME: Record<StepName, string> = {
   sweep: "the sentence sweep",
   review: "the Claude review",
   scan: "the AI check",
+};
+
+/** The step in the simple view. */
+const WORK_LINE: Record<StepName, string> = {
+  styles: "Rewriting your text",
+  sweep: "Rewriting your text",
+  review: "Checking that the meaning stays the same",
+  scan: "Checking if the new text reads as human",
 };
 
 function plural(n: number, word: string) {
@@ -165,12 +174,19 @@ function quick(text: string, p?: number) {
 }
 
 /**
- * The live humanizer panel (below the AI rating while a run exists): round track, step track, what happens now,
- * the controls (Pause / Play, Stop, Undo, Redo, Revert) and the version list. At the end: the result and
- * "Scan this version".
+ * The live humanizer panel. It starts simple: "Working", then the finished text (SimpleView). "Show details" shows it
+ * below the AI rating with the round track, the step track, what happens now, the controls (Pause / Play, Stop, Undo,
+ * Redo, Revert) and the version list, and at the end the result and "Scan this version".
+ * `textBeside`: from 1024px the document beside the panel shows the finished text.
  */
-export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: string | null; onNew: () => void }) {
+export function HumanizePanel({ run, cost, onNew, textBeside }: { run: HumanizerRun; cost: string | null; onNew: () => void; textBeside?: boolean }) {
   const router = useRouter();
+  const details = useDetails();
+  const ref = useRef<HTMLElement>(null);
+  // The simple view takes the AI rating above it away. On a phone, the panel could then stand above the screen.
+  useEffect(() => {
+    if (!details) ref.current?.scrollIntoView({ block: "nearest" });
+  }, [details, run.id]);
   const ended = run.status === "done" || run.status === "stopped";
   const selected = run.versions[run.cursor];
   const copy = useCopyText();
@@ -192,74 +208,103 @@ export function HumanizePanel({ run, cost, onNew }: { run: HumanizerRun; cost: s
     router.push("/scan");
   };
 
+  const working = run.status === "running";
   const statusWord =
-    run.status === "running"
+    working
       ? run.pausing
         ? "Pausing"
-        : "Humanizing"
+        : details
+          ? "Humanizing"
+          : run.waiting
+            ? "Waiting"
+            : "Working"
       : run.status === "paused"
-        ? "Paused"
+        ? run.asking && !details
+          ? "Waiting for you"
+          : "Paused"
         : run.status === "error"
-          ? "Stopped by an error"
+          ? details
+            ? "Stopped by an error"
+            : "Not finished"
           : run.status === "done"
             ? "Finished"
             : "Stopped";
 
   return (
-    <section data-testid="humanize-panel" aria-label="Humanizer" className="min-w-0 overflow-hidden rounded-xl border border-line bg-white">
-      <div className="flex items-center gap-2 border-b border-line bg-sand px-4 py-2.5">
-        <Wand2 className="size-4 shrink-0 text-ink" strokeWidth={1.75} aria-hidden />
-        <span className="min-w-0 flex-1 truncate text-[14px] font-semibold text-ink">{statusWord}</span>
-        <span className="shrink-0 text-[13px] font-medium text-ink">
-          {run.parts.length > 1 ? (
-            <span data-testid="humanize-part">
-              Part {run.part + 1} of {run.parts.length} ·{" "}
-            </span>
-          ) : null}
-          <span data-testid="humanize-round">
-            Round {run.round} of {MAX_ROUNDS}
-          </span>
+    <section ref={ref} data-testid="humanize-panel" aria-label="Humanizer" className="min-w-0 overflow-hidden rounded-xl border border-line bg-white">
+      <div className="flex flex-wrap items-center gap-x-2 border-b border-line bg-sand py-1.5 pl-4 pr-2">
+        {working && !details ? <Spinner className="size-4 shrink-0 text-ai-500" /> : <Wand2 className="size-4 shrink-0 text-ink" strokeWidth={1.75} aria-hidden />}
+        <span className="flex-1 whitespace-nowrap text-[14px] font-semibold text-ink" data-testid="humanize-status">
+          {statusWord}
         </span>
-      </div>
-
-      <div className="flex flex-col gap-4 px-4 py-4">
-        <RoundTrack run={run} />
-
-        {ended ? (
-          <>
-            <EndResult run={run} />
-            <div className="-mt-1 flex flex-wrap items-center gap-2">
-              <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={() => beforeLosingWords(scanSelected)} disabled={run.cursor === 0} arrow>
-                Scan this version
-              </Button>
-              <Button data-testid="humanize-copy" variant="white" size="md" onClick={() => void copy(selected.text)} icon={<Copy className="size-4" strokeWidth={1.75} aria-hidden />}>
-                Copy this text
-              </Button>
-              <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
-                Close
-              </Button>
-              <Button data-testid="humanize-new" variant="white" size="md" onClick={onNew}>
-                Start a new rewrite
-              </Button>
-              {run.cursor === 0 || run.versions.length > 1 ? (
-                <p className="w-full text-[12px] leading-4 text-muted">{run.cursor === 0 ? "The original is selected. Select a rewrite to scan it." : REPLACE_LINE}</p>
-              ) : null}
-              {cost ? <p className="w-full text-[12px] leading-4 text-muted">{cost}</p> : null}
-            </div>
-          </>
+        {details ? (
+          <span className="shrink-0 text-[13px] font-medium text-ink">
+            {run.parts.length > 1 ? (
+              <span data-testid="humanize-part">
+                Part {run.part + 1} of {run.parts.length} ·{" "}
+              </span>
+            ) : null}
+            <span data-testid="humanize-round">
+              Round {run.round} of {MAX_ROUNDS}
+            </span>
+          </span>
+        ) : working && run.workingSince ? (
+          <Elapsed since={run.workingSince} minutes />
         ) : null}
-
-        {run.asking ? <GoOn run={run} /> : null}
-
-        {ended ? null : steps}
-        {ended || run.asking ? null : <NowLine run={run} />}
-
-        <Controls run={run} />
-
-        <VersionList run={run} />
-
-        {ended ? steps : null}
+        <button
+          type="button"
+          data-testid="humanize-details"
+          aria-expanded={details}
+          onClick={() => showDetails(!details)}
+          className="ml-auto inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5 text-[13px] font-medium text-ink hover:bg-black/5 focus-ring"
+        >
+          {details ? "Hide details" : "Show details"}
+          <ChevronDown className={cn("size-4 transition-transform", details && "rotate-180")} strokeWidth={1.75} aria-hidden />
+        </button>
       </div>
+
+      {details ? (
+        <div className="flex flex-col gap-4 px-4 py-4">
+          <RoundTrack run={run} />
+
+          {ended ? (
+            <>
+              <EndResult run={run} />
+              <div className="-mt-1 flex flex-wrap items-center gap-2">
+                <Button data-testid="humanize-scan-version" variant="dark" size="md" onClick={() => beforeLosingWords(scanSelected)} disabled={run.cursor === 0} arrow>
+                  Scan this version
+                </Button>
+                <Button data-testid="humanize-copy" variant="white" size="md" onClick={() => void copy(selected.text)} icon={<Copy className="size-4" strokeWidth={1.75} aria-hidden />}>
+                  Copy this text
+                </Button>
+                <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
+                  Close
+                </Button>
+                <Button data-testid="humanize-new" variant="white" size="md" onClick={onNew}>
+                  Start a new rewrite
+                </Button>
+                {run.cursor === 0 || run.versions.length > 1 ? (
+                  <p className="w-full text-[12px] leading-4 text-muted">{run.cursor === 0 ? "The original is selected. Select a rewrite to scan it." : REPLACE_LINE}</p>
+                ) : null}
+                {cost ? <p className="w-full text-[12px] leading-4 text-muted">{cost}</p> : null}
+              </div>
+            </>
+          ) : null}
+
+          {run.asking ? <GoOn run={run} /> : null}
+
+          {ended ? null : steps}
+          {ended || run.asking ? null : <NowLine run={run} />}
+
+          <Controls run={run} />
+
+          <VersionList run={run} />
+
+          {ended ? steps : null}
+        </div>
+      ) : (
+        <SimpleView run={run} cost={cost} onNew={onNew} onScan={() => beforeLosingWords(scanSelected)} textBeside={textBeside} />
+      )}
     </section>
   );
 }
@@ -345,34 +390,119 @@ function StageRow({ stage, startedAt }: { stage: Stage; startedAt: number | null
   );
 }
 
-function Elapsed({ since }: { since: number }) {
-  const [now, setNow] = useState(since);
+function Elapsed({ since, minutes }: { since: number; minutes?: boolean }) {
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const t = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(t);
   }, []);
-  return <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted">{Math.max(0, Math.floor((now - since) / 1000))} s</span>;
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  return (
+    <span className={cn("shrink-0 tabular-nums text-muted", minutes ? "text-[13px]" : "font-mono text-[11px]")} data-testid={minutes && "humanize-time"}>
+      {minutes && s > 59 ? `${Math.floor(s / 60)} min ${s % 60} s` : `${s} s`}
+    </span>
+  );
+}
+
+/** After an error: what the person can do. */
+function whatToDo(run: HumanizerRun): string {
+  const code = run.error?.code ?? "";
+  return code === "sign_in_required"
+    ? "Sign in with publik, then press Try again."
+    : code === "insufficient_credit"
+      ? "Add credit to your publik balance, then press Try again."
+      : code === "publik_unreachable"
+        ? "publik did not answer. Press Try again."
+        : code === "publik_busy"
+          ? "publik is busy right now. Press Try again in a minute."
+          : code === "daily_cap_reached"
+            ? `${run.error?.message} Then press Try again.`
+            : run.error?.message || "The step did not finish.";
+}
+
+const ERROR_TITLE: Record<string, string> = {
+  sign_in_required: "Sign in to go on",
+  insufficient_credit: "Your balance is too low to go on",
+  daily_cap_reached: "Stopped by the daily limit",
+};
+
+/** The simple view: what happens now in few words, and at the end the finished text. An error, a stop and a text that did
+ *  not pass show here too: only the rounds, the scores and the versions wait behind "Show details". */
+function SimpleView({ run, cost, onNew, onScan, textBeside }: { run: HumanizerRun; cost: string | null; onNew: () => void; onScan: () => void; textBeside?: boolean }) {
+  const copy = useCopyText();
+  const ended = run.status === "done" || run.status === "stopped";
+  const long = run.parts.length > 1;
+  const shown = run.versions[run.cursor];
+  const more = run.versions.length > 1;
+  const orStop = more ? " Or press Stop to get the best version so far." : "";
+  const error = run.status === "error" ? (run.error?.code ?? "") : null;
+  const end = ended ? endWords(run) : null;
+  const line = run.pausing
+    ? "Pausing after this step."
+    : run.waiting
+      ? "publik is busy right now. The humanizer goes on by itself."
+      : run.status === "paused"
+        ? `Press Play to go on.${orStop}`
+        : WORK_LINE[run.step] + (long ? ` (part ${run.part + 1} of ${run.parts.length})` : "");
+  return (
+    <div className="flex flex-col gap-4 px-4 py-4">
+      {end ? (
+        <div
+          data-testid="humanize-text"
+          role="region"
+          aria-label={sameText(shown.text, run.original) ? "Your original text" : "Your new text"}
+          tabIndex={0}
+          className={cn("max-h-[45svh] overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-line px-3 py-2.5 text-[15px] leading-6 text-ink focus-ring", textBeside && "lg:hidden")}
+        >
+          {shown.text}
+        </div>
+      ) : null}
+      {/* One live region for the whole run. The time is not in it. */}
+      <div role="status" className={cn(run.asking && "hidden")}>
+        {end ? (
+          <ResultBox {...end} testId="humanize-result" />
+        ) : error !== null ? (
+          <ResultBox title={ERROR_TITLE[error] ?? "Stopped by an error"} body={whatToDo(run) + orStop} testId="humanize-error" />
+        ) : (
+          <p className="text-[13px] leading-5 text-ink" data-testid="humanize-now">
+            <span className="sr-only">{run.status === "running" ? "Working. " : "Paused. "}</span>
+            {line}
+          </p>
+        )}
+      </div>
+      {run.asking ? <GoOn run={run} /> : null}
+      {end ? (
+        <div className="-mt-1 flex flex-wrap items-center gap-2">
+          <Button data-testid="humanize-copy" variant="dark" size="md" onClick={() => void copy(shown.text)} icon={<Copy className="size-4" strokeWidth={1.75} aria-hidden />}>
+            Copy this text
+          </Button>
+          {run.cursor && (long || !shown.class) ? (
+            <Button data-testid="humanize-scan-version" variant="white" size="md" onClick={onScan}>
+              Scan this version
+            </Button>
+          ) : null}
+          <Button data-testid="humanize-new" variant="white" size="md" onClick={onNew}>
+            Start a new rewrite
+          </Button>
+          <Button variant="ghost" size="md" onClick={closeRun} icon={<X className="size-4" strokeWidth={1.75} aria-hidden />}>
+            Close
+          </Button>
+          {more ? <p className="w-full text-[12px] leading-4 text-muted">A new rewrite replaces this one.</p> : null}
+          {cost ? <p className="w-full text-[12px] leading-4 text-muted">{cost}</p> : null}
+        </div>
+      ) : run.asking ? null : (
+        <RunButtons run={run} />
+      )}
+    </div>
+  );
 }
 
 function NowLine({ run }: { run: HumanizerRun }) {
   let line: ReactNode;
   if (run.status === "error") {
-    const code = run.error?.code ?? "";
-    const msg =
-      code === "sign_in_required"
-        ? "Sign in with publik, then press Try again."
-        : code === "insufficient_credit"
-          ? "Add credit to your publik balance, then press Try again."
-          : code === "publik_unreachable"
-            ? "publik did not answer. Press Try again."
-            : code === "publik_busy"
-              ? "publik is busy right now. Press Try again in a minute."
-              : code === "daily_cap_reached"
-                ? `${run.error?.message} Then press Try again.`
-            : run.error?.message || "The step did not finish.";
     line = (
-      <span className={cn(QUIET_CODES.includes(code) ? "text-ink" : "text-red-500")}>
-        {STEP_NAME[run.step][0].toUpperCase() + STEP_NAME[run.step].slice(1)} did not finish. {msg}
+      <span className={cn(QUIET_CODES.includes(run.error?.code ?? "") ? "text-ink" : "text-red-500")}>
+        {STEP_NAME[run.step][0].toUpperCase() + STEP_NAME[run.step].slice(1)} did not finish. {whatToDo(run)}
       </span>
     );
   } else if (run.status === "paused") {
@@ -429,6 +559,58 @@ function partList(numbers: number[]): string {
   return `Parts ${numbers.slice(0, -1).join(", ")} and ${numbers[numbers.length - 1]}`;
 }
 
+/** Each part of a long text has its own check. None of them checks the whole text. */
+function partsEnd(run: HumanizerRun) {
+  const failed = run.results.flatMap((r, i) => (r.class === "human" ? [] : [i + 1]));
+  const passed = run.parts.length - failed.length;
+  const good = !failed.length;
+  const title = good ? `All ${run.parts.length} parts passed the AI check` : passed ? `${passed} of ${run.parts.length} parts passed the AI check` : "No part passed the AI check";
+  const body = good
+    ? "Each part was checked on its own."
+    : `${partList(failed)} did not pass. GPTHero kept the best version of ${failed.length === 1 ? "that part" : "those parts"}.`;
+  return { good, title, body: `${body} Scan this version to check the whole text.` };
+}
+
+/** A text that reads as human can still have a meaning problem: it is named at the end, not only in the step list. */
+function meaningEnd(run: HumanizerRun): string {
+  const long = run.parts.length > 1;
+  const unsure = run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : []));
+  const open = run.results.findIndex((r) => !r.meaning);
+  return (
+    (unsure.length ? ` Check the meaning${long ? ` of ${partList(unsure).toLowerCase()}` : ""}: Claude still found a problem.` : "") +
+    (open >= 0 ? ` ${meaningLine({ part: long ? open : undefined })}.` : "")
+  );
+}
+
+/** The end in plain words, about the version that shows: "passed" only when this version passed its own AI check. */
+export function endWords(run: HumanizerRun): { title: string; body: string; good?: boolean; lost?: string[] } {
+  const v = run.versions[run.cursor];
+  const passed = run.outcome === "human";
+  // The best version can be the original text: then it must not look like a new one.
+  if (run.versions.length === 1 || (v.best && sameText(v.text, run.original))) {
+    if (run.outcome === "stopped") return { title: "Stopped", body: "There is no new text. Your text is not changed." };
+    if (passed) return { title: "Your text passed the AI check as it is", body: "GPTHero did not change it.", good: true };
+    return { title: "This text did not pass the AI check", body: "GPTHero found no better text. Your text is not changed." };
+  }
+  if (run.cursor === 0) return { title: "This is your original text", body: "The new text is under Show details." };
+  if (run.parts.length > 1) {
+    if (run.cursor < run.versions.length - 1) return { title: "This is an earlier version", body: "It has no AI check as a whole text." };
+    const lost = run.results.flatMap((r) => r.lost ?? []);
+    if (run.outcome !== "stopped") return { ...partsEnd(run), body: partsEnd(run).body + meaningEnd(run), lost };
+    return { title: `Stopped in part ${run.part + 1} of ${run.parts.length}`, body: "This is the best version so far. Not all parts passed the AI check." + meaningEnd(run), lost };
+  }
+  const meaning = v.meaning === "problem" ? "Check the meaning: Claude still found a problem." : v.meaning ? "" : `${meaningLine(v)}.`;
+  const words = (...w: (string | false | undefined)[]) => w.filter(Boolean).join(" ");
+  const { lost } = v;
+  if (v.class === "human") return { title: "Your new text passed the AI check", body: meaning, good: true, lost };
+  if (!v.class) return { title: "This text has no AI check yet", body: words("Scan this version to see if it reads as AI.", meaning), lost };
+  return {
+    lost,
+    title: "This text did not pass the AI check",
+    body: words(`It still reads as ${v.class === "mixed" ? "partly AI" : "AI"}.`, v.best && "It is the best version that GPTHero made.", meaning),
+  };
+}
+
 function EndResult({ run }: { run: HumanizerRun }) {
   const rewrites = run.versions.length - 1;
   const last = run.lastScan;
@@ -440,15 +622,7 @@ function EndResult({ run }: { run: HumanizerRun }) {
     title = run.outcome === "stopped" ? "Stopped" : "No better rewrite";
     body = "GPTHero found no rewrite that reads more human. The text is not changed.";
   } else if (long && run.outcome !== "stopped") {
-    // Each part has its own check. None of them checks the whole text.
-    const failed = run.results.flatMap((r, i) => (r.class === "human" ? [] : [i + 1]));
-    const passed = run.parts.length - failed.length;
-    good = !failed.length;
-    title = good ? `All ${run.parts.length} parts passed the AI check` : passed ? `${passed} of ${run.parts.length} parts passed the AI check` : "No part passed the AI check";
-    body = good
-      ? "Each part was checked on its own."
-      : `${partList(failed)} did not pass. GPTHero kept the best version of ${failed.length === 1 ? "that part" : "those parts"}.`;
-    body += " Scan this version to check the whole text.";
+    ({ good, title, body } = partsEnd(run));
   } else if (run.outcome === "human") {
     good = true;
     title = `Human after ${plural(run.round, "round")}`;
@@ -463,17 +637,13 @@ function EndResult({ run }: { run: HumanizerRun }) {
     const chance = best ? `AI chance ${pct(ai_probability ?? 0)}%${part === undefined ? "" : ` in part ${part + 1}`}` : "";
     body = `${plural(rewrites, "version")} kept. ` + (chance ? `The best one is selected: ${chance}. Scan it, or select another one.` : "Select one, then scan it.");
   }
-  // A text that reads as human can still have a meaning problem: it is named here, not only in the step list below.
-  const unsure = run.results.flatMap((r, i) => (r.lost?.length ? [i + 1] : []));
-  if (unsure.length) body += ` Check the meaning${long ? ` of ${partList(unsure).toLowerCase()}` : ""}: Claude still found a problem.`;
-  const open = run.results.findIndex((r) => !r.meaning);
-  if (open >= 0) body += ` ${meaningLine({ part: long ? open : undefined })}.`;
+  return <ResultBox title={title} body={body + meaningEnd(run)} good={good} role="status" testId="humanize-result" />;
+}
+
+/** `lost`: what Claude still found. The person must know it before the text is used. */
+function ResultBox({ title, body, good, lost, role, testId }: { title: string; body: string; good?: boolean; lost?: string[]; role?: string; testId?: string }) {
   return (
-    <div
-      data-testid="humanize-result"
-      className={cn("flex items-start gap-2.5 rounded-lg px-3 py-2.5", good ? "bg-human-75" : "bg-ai-75")}
-      role="status"
-    >
+    <div data-testid={testId} className={cn("flex items-start gap-2.5 rounded-lg px-3 py-2.5", good ? "bg-human-75" : "bg-ai-75")} role={role}>
       {good ? (
         <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-human-500 text-white">
           <Check className="size-3" strokeWidth={3} />
@@ -484,6 +654,11 @@ function EndResult({ run }: { run: HumanizerRun }) {
       <span className="min-w-0">
         <span className="block text-[14px] font-semibold leading-5 text-ink">{title}</span>
         {body ? <span className="block text-[12px] leading-4 text-muted">{body}</span> : null}
+        {lost?.map((line, i) => (
+          <span key={i} className="mt-1 block break-words text-[12px] leading-4 text-ink">
+            {line}
+          </span>
+        ))}
       </span>
     </div>
   );
@@ -505,32 +680,37 @@ function IconButton({ label, onClick, disabled, children, testId }: { label: str
   );
 }
 
+/** Try again or Play, and Stop. `pause`: also Pause while the run works. */
+function RunButtons({ run, pause }: { run: HumanizerRun; pause?: boolean }) {
+  return (
+    <div className="flex items-center gap-2">
+      {run.status === "error" && run.error?.code === "text_too_long" ? null : run.status === "error" ? (
+        <Button data-testid="humanize-retry" variant="dark" size="sm" onClick={playRun} icon={<RotateCcw className="size-3.5" strokeWidth={2} aria-hidden />}>
+          Try again
+        </Button>
+      ) : run.status === "paused" || run.pausing ? (
+        <Button data-testid="humanize-play" variant="dark" size="sm" onClick={playRun} icon={<Play className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
+          Play
+        </Button>
+      ) : pause ? (
+        <Button data-testid="humanize-pause" variant="white" size="sm" onClick={pauseRun} icon={<Pause className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
+          Pause
+        </Button>
+      ) : null}
+      <Button data-testid="humanize-stop" variant="white" size="sm" onClick={stopRun} icon={<Square className="size-3" strokeWidth={2} fill="currentColor" aria-hidden />}>
+        Stop
+      </Button>
+    </div>
+  );
+}
+
 function Controls({ run }: { run: HumanizerRun }) {
   const ended = run.status === "done" || run.status === "stopped";
   const atStart = run.cursor === 0;
   const atEnd = run.cursor === run.versions.length - 1;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {!ended && !run.asking ? (
-        <div className="flex items-center gap-2">
-          {run.status === "error" && run.error?.code === "text_too_long" ? null : run.status === "error" ? (
-            <Button data-testid="humanize-retry" variant="dark" size="sm" onClick={playRun} icon={<RotateCcw className="size-3.5" strokeWidth={2} aria-hidden />}>
-              Try again
-            </Button>
-          ) : run.status === "paused" || run.pausing ? (
-            <Button data-testid="humanize-play" variant="dark" size="sm" onClick={playRun} icon={<Play className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
-              Play
-            </Button>
-          ) : (
-            <Button data-testid="humanize-pause" variant="white" size="sm" onClick={pauseRun} icon={<Pause className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
-              Pause
-            </Button>
-          )}
-          <Button data-testid="humanize-stop" variant="white" size="sm" onClick={stopRun} icon={<Square className="size-3" strokeWidth={2} fill="currentColor" aria-hidden />}>
-            Stop
-          </Button>
-        </div>
-      ) : null}
+      {!ended && !run.asking ? <RunButtons run={run} pause /> : null}
       <div className="flex items-center gap-1.5">
         <IconButton testId="humanize-undo" label="Undo (previous version)" onClick={undo} disabled={atStart}>
           <Undo2 className="size-4" strokeWidth={1.75} />

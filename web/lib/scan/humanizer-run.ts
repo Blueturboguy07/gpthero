@@ -107,6 +107,8 @@ export interface Version {
   class?: DocClass;
   /** the meaning check of this version (of its part in a long text) */
   meaning?: Meaning;
+  /** the problems that this check left */
+  lost?: string[];
   /** the run ended with this version */
   best?: boolean;
 }
@@ -181,6 +183,8 @@ export interface HumanizerRun {
   /** publik is busy: the run tries the step again by itself */
   waiting?: boolean;
   stepStartedAt: number | null;
+  /** the run works without a stop since then (the last press of Humanize, Play, Try again or Go on) */
+  workingSince?: number;
   versions: Version[];
   /** index of the selected version (the document pane shows it) */
   cursor: number;
@@ -328,6 +332,7 @@ export function startRun(opts: {
     inFlight: false,
     pausing: false,
     stepStartedAt: null,
+    workingSince: Date.now(),
     versions: [{ text: opts.original, label: "Original", round: 0, step: "original", ...opts.originalScan }],
     cursor: 0,
     log: [],
@@ -473,7 +478,7 @@ function apply(ans: StepAnswer) {
     if (!s.points?.length && ans.points?.length) patch.points = ans.points;
     patch.review = ans.review;
     const [before, after] = [joinParts(s.parts, s.bodies), joinParts(s.parts, bodies)];
-    versions = versions.map((v) => (v.text === after ? { ...v, meaning: patch.meaning } : v.text === before ? { ...v, meaning: "problem" } : v));
+    versions = versions.map((v) => (v.text === after ? { ...v, meaning: patch.meaning, lost: patch.lost } : v.text === before ? { ...v, meaning: "problem" } : v));
     if (changed && best?.body === prev) best = s.before ?? s.sure ?? null;
   }
   const now: HumanizerRun = { ...s, ...patch, bodies, versions, cursor, best };
@@ -539,6 +544,7 @@ function take(s: HumanizerRun, kept: Checked): Pick<HumanizerRun, "bodies" | "ve
     class: kept.class,
     ai_probability: kept.ai_probability,
     meaning: kept.meaning,
+    lost: kept.lost,
     ...(long ? { part: s.part } : {}),
   };
   return { bodies: now, versions: [...versions, version], cursor: cursor === versions.length - 1 ? cursor + 1 : cursor };
@@ -592,7 +598,7 @@ export function playRun() {
     return;
   }
   if (s.status !== "paused" && s.status !== "error") return;
-  set({ status: "running", pausing: false, error: null, ...(s.asking ? { asking: false, goOn: true, ...nextRound(s) } : {}) });
+  set({ status: "running", workingSince: Date.now(), pausing: false, error: null, ...(s.asking ? { asking: false, goOn: true, ...nextRound(s) } : {}) });
   void loop(s.id);
 }
 
@@ -601,7 +607,7 @@ export function playRun() {
 export function stopHere() {
   const s = state;
   if (!s?.asking || !s.best) return;
-  set({ status: "running", asking: false, error: null, ...lastReview(s, s.best, "stop") });
+  set({ status: "running", workingSince: Date.now(), asking: false, error: null, ...lastReview(s, s.best, "stop") });
   void loop(s.id);
 }
 

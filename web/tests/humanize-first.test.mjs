@@ -46,6 +46,7 @@ const { startHumanize } = await import("../components/scan/humanize-button.tsx")
 const { HumanizePanel } = await import("../components/scan/humanize-panel.tsx");
 const store = await import("../lib/scan/store.ts");
 const run = await import("../lib/scan/humanizer-run.ts");
+const { showDetails } = await import("../lib/scan/humanizer-view.ts");
 let loads = 0;
 /** The scan store after a reload of the page. */
 const reloaded = () => import(`../lib/scan/store.ts?reload=${loads++}`);
@@ -138,6 +139,7 @@ test("Humanize on a text with a rewrite: the versions show and nothing runs agai
 });
 
 test("each version that a person can copy says if Claude checked its meaning", async () => {
+  showDetails(true);
   // Round 1 reads as AI. Round 2 passes, and Claude finds no problem.
   const stepFn = async (req) => {
     if (req.step === "scan") return { ...req, class: req.round > 1 ? "human" : "ai", ai_probability: req.round > 1 ? 0.1 : 0.8 };
@@ -157,6 +159,7 @@ test("each version that a person can copy says if Claude checked its meaning", a
 });
 
 test("the question after round 3: each button says if it uses credit, and the end names a problem that Claude did not repair", async () => {
+  showDetails(true);
   // Never passes. Claude finds a problem in the best version and cannot repair it.
   const stepFn = async (req) => {
     if (req.step === "scan") return { ...req, class: "ai", ai_probability: 0.8 };

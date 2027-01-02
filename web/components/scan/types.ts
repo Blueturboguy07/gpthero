@@ -52,6 +52,8 @@ export interface ResultTabContext {
   onAnswerUndone?: () => void;
   /** "Humanize this text" after an edit: scan `currentText` and start its rewrite. Only /scan sets it. */
   onHumanizeEdited?: () => void;
+  /** From 1024px the document beside the tab shows the version that the humanizer made. Missing: the tab shows it itself. */
+  showsRewrite?: boolean;
 }
 
 /** A tab of the result panel. A tab with the key of a built-in tab replaces it. */

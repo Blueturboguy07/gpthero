@@ -32,7 +32,8 @@ import { ExportMenu } from "./export";
 import { ImpactBar, IntensityDots } from "./impact";
 import { ProbabilityChips, VerdictBlock } from "./verdict";
 import { HumanizeButton } from "./humanize-button";
-import { sameText } from "@/lib/scan/humanizer-run";
+import { sameText, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { useDetails } from "@/lib/scan/humanizer-view";
 import { ShowInText } from "./show-in-text";
 import type { AiSegment, Mark, ResultTabContext } from "./types";
 import { mergeByKey } from "./extensions";
@@ -82,6 +83,10 @@ export function AiTab({
   const result = ctx.result;
   const [seg, setSeg] = useState("sentences");
   const [side, setSide] = useState<"ai" | "human">("ai");
+  // The simple view of a rewrite stands alone: the result of the old text waits behind its "Show details", or "Close".
+  const run = useHumanizerRun();
+  const details = useDetails();
+  const simple = !!run && !run.closed && !details && sameText(run.original, ctx.text);
 
   const builtIn: AiSegment[] = useMemo(() => {
     const vocabCount = result?.stats?.ai_vocab?.hits.length ?? 0;
@@ -123,9 +128,11 @@ export function AiTab({
   return (
     <div className="flex flex-col">
       <div className="flex flex-col gap-5 border-b border-line px-6 pb-6 pt-5">
-        <ResultRating ctx={ctx} result={result} />
+        <div className="contents" hidden={simple}>
+          <ResultRating ctx={ctx} result={result} />
 
-        <VerdictBlock result={result} />
+          <VerdictBlock result={result} />
+        </div>
 
         <HumanizeButton
           text={ctx.text}
@@ -133,20 +140,23 @@ export function AiTab({
           originalScan={{ ai_probability: d.ai_probability, class: d.class }}
           edited={!sameText(ctx.currentText, ctx.text)}
           onHumanizeEdited={ctx.onHumanizeEdited}
+          textBeside={ctx.showsRewrite}
         />
 
-        {d.class === "mixed" ? (
-          <p className="-mb-2 text-[14px] leading-5 text-ink">
-            <span className="font-semibold">
-              {aiCount}/{sents.length}
-            </span>{" "}
-            sentences likely AI generated
-          </p>
-        ) : null}
-        <ProbabilityChips result={result} />
+        <div className="contents" hidden={simple}>
+          {d.class === "mixed" ? (
+            <p className="-mb-2 text-[14px] leading-5 text-ink">
+              <span className="font-semibold">
+                {aiCount}/{sents.length}
+              </span>{" "}
+              sentences likely AI generated
+            </p>
+          ) : null}
+          <ProbabilityChips result={result} />
+        </div>
       </div>
 
-      <div className="flex flex-col gap-5 px-6 py-5">
+      <div className="flex flex-col gap-5 px-6 py-5" hidden={simple}>
         <YouSaid ctx={ctx} />
         <button
           type="button"

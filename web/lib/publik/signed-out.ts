@@ -21,6 +21,9 @@ let seen: string | undefined;
 let gone = false;
 let loading = false;
 
+/** The mark of the last sign-out in this browser ("": none). */
+export const lastSignOut = () => localStorage.getItem(KEY)?.split(" ")[0] ?? "";
+
 /** A store with texts of the person in memory: `forget` ends its requests and empties it. */
 export function onSignOut(forget: () => void) {
   stores.add(forget);
