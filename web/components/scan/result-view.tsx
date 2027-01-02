@@ -152,12 +152,15 @@ export function ResultView({
   const marksRef = useRef<Mark[]>([]);
   const flashTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // A new scan resets the editor text and the view (adjust state during render, no effect).
+  // A new scan resets the editor text and the view (adjust state during render, no effect). A result that comes later for the
+  // same text (the plagiarism page runs the AI check again after a reload) keeps the changes of the person.
   const [seen, setSeen] = useState({ text, result });
   if (seen.text !== text || seen.result !== result) {
     setSeen({ text, result });
-    setCurrent(text);
-    setSteps([]);
+    if (seen.text !== text) {
+      setCurrent(text);
+      setSteps([]);
+    }
     setActiveMarkId(null);
     // The AI colors belong to the result before. Another tab (plagiarism) keeps its own marks: the AI scan can end after it.
     if (tab === "ai") setMarks(null);
