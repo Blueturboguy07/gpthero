@@ -6,6 +6,7 @@ import { cn } from "@/lib/cn";
 import { Button } from "@/components/ui/button";
 import { HUMANIZER_MAX_WORDS, humanizerParts, humanizerWords } from "@/lib/scan/humanizer-parts";
 import { engineStep, hasRun, humanize, mockEnabled, mockStep, reopenRun, sameText, startRun, useHumanizerRun, type HumanizerRun } from "@/lib/scan/humanizer-run";
+import { useDetails } from "@/lib/scan/humanizer-view";
 import { scanBack, useScan } from "@/lib/scan/store";
 import type { DocClass } from "@/lib/scan/types";
 import { CostLine, useCostLine } from "./cost-line";
@@ -20,6 +21,8 @@ export interface HumanizeTarget {
   edited?: boolean;
   /** Scans the edited text and starts its rewrite (/scan). Where it is missing, the person presses Re-scan first. */
   onHumanizeEdited?: () => void;
+  /** The document beside the button shows the rewrite (ResultTabContext.showsRewrite). */
+  textBeside?: boolean;
 }
 
 /**
@@ -90,7 +93,7 @@ export function HumanizeButton(props: HumanizeTarget) {
           <KeptVersions run={mine} target={props} cost={cost} />
         ) : (
           // The open panel works on the scanned text, also when the text was edited before.
-          <HumanizePanel run={mine} cost={cost} onNew={() => startHumanize({ ...props, edited: false })} />
+          <HumanizePanel run={mine} cost={cost} onNew={() => startHumanize({ ...props, edited: false })} textBeside={props.textBeside} />
         )}
         {back && mine.status !== "running" ? goBack("Back to the earlier versions", "mt-3") : null}
       </div>
@@ -147,15 +150,17 @@ function RescanFirst() {
 /** After Close: the versions that exist, or a new rewrite. */
 function KeptVersions({ run, target, cost }: { run: HumanizerRun; target: HumanizeTarget; cost: string | null }) {
   const rewrites = run.versions.length - 1;
+  const details = useDetails();
+  const kept = details ? `${rewrites} version${rewrites === 1 ? " is" : "s are"} kept in this tab. ${REPLACE_LINE}` : "The new text is kept in this tab. A new rewrite replaces it.";
   return (
     <section data-testid="humanize-kept" aria-label="Humanizer" className="rounded-xl border border-line bg-white px-4 py-4">
       <p className="text-[14px] font-semibold leading-5 text-ink">You already humanized this text</p>
       <p className="mt-0.5 text-[12px] leading-4 text-muted">
-        {rewrites ? `${rewrites} version${rewrites === 1 ? " is" : "s are"} kept in this tab. ${REPLACE_LINE}` : "GPTHero found no better rewrite."} {cost}
+        {rewrites ? kept : "GPTHero found no better rewrite."} {cost}
       </p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <Button data-testid="humanize-show-kept" variant="dark" size="md" onClick={reopenRun}>
-          Show the versions
+          {details ? "Show the versions" : "Show the new text"}
         </Button>
         <Button data-testid="humanize-new" variant="white" size="md" className="disabled:opacity-40" disabled={needsRescan(target)} onClick={() => startHumanize(target)}>
           Start a new rewrite

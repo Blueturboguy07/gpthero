@@ -181,6 +181,8 @@ export interface HumanizerRun {
   /** publik is busy: the run tries the step again by itself */
   waiting?: boolean;
   stepStartedAt: number | null;
+  /** the run works without a stop since then (the last press of Humanize, Play, Try again or Go on) */
+  workingSince?: number;
   versions: Version[];
   /** index of the selected version (the document pane shows it) */
   cursor: number;
@@ -328,6 +330,7 @@ export function startRun(opts: {
     inFlight: false,
     pausing: false,
     stepStartedAt: null,
+    workingSince: Date.now(),
     versions: [{ text: opts.original, label: "Original", round: 0, step: "original", ...opts.originalScan }],
     cursor: 0,
     log: [],
@@ -592,7 +595,7 @@ export function playRun() {
     return;
   }
   if (s.status !== "paused" && s.status !== "error") return;
-  set({ status: "running", pausing: false, error: null, ...(s.asking ? { asking: false, goOn: true, ...nextRound(s) } : {}) });
+  set({ status: "running", workingSince: Date.now(), pausing: false, error: null, ...(s.asking ? { asking: false, goOn: true, ...nextRound(s) } : {}) });
   void loop(s.id);
 }
 
@@ -601,7 +604,7 @@ export function playRun() {
 export function stopHere() {
   const s = state;
   if (!s?.asking || !s.best) return;
-  set({ status: "running", asking: false, error: null, ...lastReview(s, s.best, "stop") });
+  set({ status: "running", workingSince: Date.now(), asking: false, error: null, ...lastReview(s, s.best, "stop") });
   void loop(s.id);
 }
 

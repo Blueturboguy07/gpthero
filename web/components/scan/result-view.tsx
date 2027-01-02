@@ -16,13 +16,14 @@ import type { DetectResult } from "@/lib/scan/types";
 import type { LabelSurface, SourceAnswer } from "@/lib/scan/labels";
 import { useHosted } from "@/components/publik/publik-provider";
 import { leaveRun, openRun, sameText, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
+import { useDetails } from "@/lib/scan/humanizer-view";
 import { changedRanges, changedWordCount } from "@/lib/scan/word-diff";
 import { AiTab, sentenceMarks } from "./ai-tab";
 import { useCopyText } from "./copy-text";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
 import { HighlightedText } from "./highlighted-text";
 import { HumanizeDock } from "./humanize-button";
-import { meaningLine } from "./humanize-panel";
+import { endWords, meaningLine } from "./humanize-panel";
 import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "./icons";
 import { FeedbackTab, PlagiarismTab, handoffText } from "./source-tabs";
 import { beforeLosingWords, TypedWordsDialog, useTypedWords } from "./typed-words";
@@ -159,8 +160,12 @@ export function ResultView({
   const [panelSeen, setPanelSeen] = useState(tab === "ai");
   if (tab === "ai" && !panelSeen) setPanelSeen(true);
   const hz = kept && !kept.closed && panelSeen && result ? kept : null;
-  const hzText = hz ? hz.versions[hz.cursor].text : null;
-  const hzPrev = hz && hz.cursor > 0 ? hz.versions[hz.cursor - 1].text : null;
+  // Without "Show details" it stays the text of the person until the run ends, and no change is marked.
+  const simple = !useDetails() && !!hz;
+  const hzEnded = hz?.status === "done" || hz?.status === "stopped";
+  const hzAt = !hz || (simple && !hzEnded) ? 0 : hz.cursor;
+  const hzText = hz ? hz.versions[hzAt].text : null;
+  const hzPrev = hz && !simple && hzAt > 0 ? hz.versions[hzAt - 1].text : null;
   const hzLong = !!hz && hz.parts.length > 1;
   const hzRanges = useMemo(() => (hzText !== null && hzPrev !== null ? changedRanges(hzPrev, hzText, hzLong) : []), [hzText, hzPrev, hzLong]);
   const hzMarks = useMemo<Mark[]>(() => hzRanges.map(([start, end], i) => ({ start, end, color: DIFF_COLOR, id: `hz-${i}`, className: "animate-hz-flash" })), [hzRanges]);
@@ -224,8 +229,9 @@ export function ResultView({
       sourceAnswer,
       onAnswerUndone,
       onHumanizeEdited: onHumanize && (() => onHumanize(current)),
+      showsRewrite: !panelOnly,
     }),
-    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone, onHumanize],
+    [text, current, result, focusRange, activeMarkId, scanId, labelSurface, sourceAnswer, onAnswerUndone, onHumanize, panelOnly],
   );
 
   const segments = useMemo(() => [...PACKAGE_AI_SEGMENTS, ...(aiSegments ?? [])], [aiSegments]);
@@ -332,7 +338,7 @@ export function ResultView({
       </div>
       <div className="sticky bottom-0 flex h-16 shrink-0 items-center justify-between gap-3 border-t border-line bg-white px-6">
         <div className="flex min-w-0 items-center gap-2">
-          {hz ? (
+          {simple ? null : hz ? (
             <span className="shrink-0 rounded bg-blue-75 px-2 py-0.5 text-[11px] font-medium text-blue-600">
               Version {hz.cursor + 1} of {hz.versions.length}
             </span>
@@ -365,7 +371,11 @@ export function ResultView({
 
   return (
     <div className={cn("flex min-h-0 flex-col overflow-y-auto bg-white lg:flex-row lg:overflow-hidden", className)}>
-      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:order-2 max-lg:flex-none max-lg:border-t max-lg:border-line" aria-label="Document">
+      {/* Below 1024px the simple view has the finished text at its top: the same text again below it helps nobody. */}
+      <section
+        className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col max-lg:order-2 max-lg:flex-none max-lg:border-t max-lg:border-line", simple && hzEnded && activeTab.key === "ai" && "max-lg:hidden")}
+        aria-label="Document"
+      >
         {dockClass && result ? (
           <HumanizeDock
             cls={dockClass}
@@ -381,7 +391,11 @@ export function ResultView({
           <ScanProgress running={status === "running"} words={scanWords} />
           <div className="mx-auto w-full max-w-[720px] px-6 pb-16 pt-8 sm:px-8 sm:pt-10">
             {documentHeader}
-            {hz ? (
+            {hz && simple ? (
+              <p className="no-print mb-4 text-[12px] text-muted" data-testid="humanize-doc-header">
+                {hzEnded ? <span className="font-medium text-ink">{endWords(hz).title}</span> : "Your text. The new text shows here when it is ready."}
+              </p>
+            ) : hz ? (
               <div className="no-print mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted" data-testid="humanize-doc-header">
                 <span className="font-medium text-ink">{hz.versions[hz.cursor].label}</span>
                 {hz.cursor > 0 ? (
@@ -402,7 +416,7 @@ export function ResultView({
               </div>
             ) : null}
             {hz ? (
-              <HighlightedText key={hz.cursor} text={docText} marks={hzMarks} className="min-h-[50vh]" />
+              <HighlightedText key={hzAt} text={docText} marks={hzMarks} className="min-h-[50vh]" />
             ) : null}
             {!hz && legend.length && (result || marks?.length) ? (
               <div className="no-print mb-4 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted">
