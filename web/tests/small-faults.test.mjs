@@ -187,3 +187,12 @@ test("the hosted settings say where an own API key works, and the local version 
     assert.match(html, /href="https:\/\/github\.com\/Blueturboguy07\/gpthero#run-it"/);
   }
 });
+
+// The Proofread tab showed "slips at once.Then a language model".
+test("the Proofread text has a space between its two sentences", async () => {
+  const { StudioContext } = await import("../components/writing-studio/studio/context.ts");
+  const { ProofreadPanel } = await import("../components/writing-studio/proofread/proofread-panel.tsx");
+  const studio = { api: {}, text: "", options: {}, onLayerClick: () => () => {}, onLayerDropped: () => () => {} };
+  const html = renderToString(createElement(ToastProvider, null, createElement(StudioContext.Provider, { value: studio }, createElement(ProofreadPanel, { active: false }))));
+  assert.match(html.replaceAll("<!-- -->", ""), /slips at once\. Then a /);
+});

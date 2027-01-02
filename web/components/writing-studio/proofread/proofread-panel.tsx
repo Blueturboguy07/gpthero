@@ -245,7 +245,7 @@ export function ProofreadPanel({ active }: { active: boolean }) {
       {status === "idle" ? (
         <div className="flex flex-col items-start gap-3 rounded-xl bg-sand px-4 py-4">
           <p className="text-[14px] leading-6 text-ink">
-            Two checkers read your text. Harper, a grammar engine that runs in this browser, finds spelling and grammar slips at once.
+            Two checkers read your text. Harper, a grammar engine that runs in this browser, finds spelling and grammar slips at once.{" "}
             {isHostedClient() ? "Then a language model, through the publik API," : "Then a local language model"} looks for errors the rules miss and for wordy or unclear sentences.
           </p>
           <Button variant="dark" size="lg" arrow onClick={() => void run()} disabled={short} icon={<SpellCheck className="size-4" />}>
