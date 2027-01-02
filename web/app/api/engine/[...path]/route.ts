@@ -12,7 +12,7 @@
 //   anything else      goes to the engine with the engine key and `x-publik-key: <the person's key>`, so that the
 //                      engine pays its LLM calls with that person's balance.
 //   A block by the attack protection in front of publik becomes 503 publik_busy, never sign_in_required.
-//   publik's daily limit becomes 429 daily_cap_reached, never busy.
+//   publik's daily limit becomes 429 daily_cap_reached, never busy. A batch stops there.
 //   A 402 from publik or from the engine becomes {"error": {"code": "insufficient_credit", "message", "inside_url", "url"}}.
 // The person's key never goes into an answer, a log line or an error message.
 
@@ -165,13 +165,12 @@ async function hosted(req: NextRequest, path: string[]): Promise<Response> {
   return withCookies(session, res);
 }
 
+type Detected =
+  | { ok: true; result: Record<string, unknown> }
+  | { ok: false; status: number; body: Record<string, unknown>; signedOut?: boolean };
+
 /** The person's text to publik's detector. Returns the engine's answer shape or the engine's error shape. */
-async function publikDetect(
-  text: string,
-  options: Record<string, unknown>,
-  key: string,
-  signal: AbortSignal,
-): Promise<{ ok: true; result: Record<string, unknown> } | { ok: false; status: number; body: Record<string, unknown>; signedOut?: boolean }> {
+async function publikDetect(text: string, options: Record<string, unknown>, key: string, signal: AbortSignal): Promise<Detected> {
   const fail = (status: number, code: string, message: string, extra?: Record<string, unknown>) => ({
     ok: false as const,
     status,
@@ -278,9 +277,10 @@ async function batchRoute(req: NextRequest, session: PublikSession, key: string)
   const options = (b.options && typeof b.options === "object" ? b.options : {}) as Record<string, unknown>;
   const t0 = Date.now();
   const results: Record<string, unknown>[] = [];
+  let limit: Detected | null = null;
   try {
     for (const [i, it] of items.entries()) {
-      const r = await publikDetect(typeof it.text === "string" ? it.text : "", options, key, req.signal);
+      const r: Detected = limit ?? (await publikDetect(typeof it.text === "string" ? it.text : "", options, key, req.signal));
       if (r.ok) {
         results.push({ index: i, id: it.id, ok: true, result: r.result });
         continue;
@@ -290,6 +290,11 @@ async function batchRoute(req: NextRequest, session: PublikSession, key: string)
       if (r.signedOut) {
         await markSignedOut(session);
         return json(401, r.body);
+      }
+      // The daily limit: publik refuses every text after this one too, so nobody asks again. The texts before it are paid and stay.
+      if (r.status === 429) {
+        if (!results.some((x) => x.ok)) return json(429, r.body);
+        limit = r;
       }
       results.push({ index: i, id: it.id, ok: false, error: (r.body as { error: unknown }).error });
     }

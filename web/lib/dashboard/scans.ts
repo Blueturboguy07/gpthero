@@ -1,7 +1,7 @@
 // ONE adapter for every engine call that a dashboard scan makes.
 // It asks /api/engine/health which feature routers exist and reports a clear
 // "not available" state only when a router is not loaded. Shapes: the build notes.
-import { detect, engineFetch, errorMessage, loadedFeatures } from "@/lib/scan/engine";
+import { detect, engineFetch, errorMessage, isDailyLimit, loadedFeatures } from "@/lib/scan/engine";
 import type { PlagiarismResponse } from "@/lib/scan/source-check";
 import { EngineError } from "@/lib/scan/types";
 import { runReview } from "@/lib/writing-studio/api";
@@ -58,6 +58,7 @@ export interface RunProgress {
   feature: FeatureKey;
   state: "running" | "done" | "unavailable" | "error";
   message?: string;
+  dailyLimit?: boolean;
 }
 
 /**
@@ -76,7 +77,7 @@ export async function runScan(
 ): Promise<StoredResult> {
   const avail = await availability(true);
   const out: StoredResult = { unavailable: [], errors: {} };
-  const step = (feature: FeatureKey, state: RunProgress["state"], message?: string) => onProgress?.({ feature, state, message });
+  const step = (feature: FeatureKey, state: RunProgress["state"], message?: string, dailyLimit?: boolean) => onProgress?.({ feature, state, message, dailyLimit });
 
   for (const f of selected) {
     if (!avail[f]) {
@@ -99,7 +100,7 @@ export async function runScan(
       }
       if (f === "ai") throw e;
       out.errors![f] = errorMessage(e);
-      step(f, "error", errorMessage(e));
+      step(f, "error", errorMessage(e), isDailyLimit(e));
     }
   }
   return out;

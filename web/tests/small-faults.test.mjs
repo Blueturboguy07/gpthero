@@ -129,3 +129,34 @@ test("the hosted site does not say that a name is on the computer that runs GPTH
     publik.initPublik(false, "");
   }
 });
+
+test("a batch stops at the daily limit: publik is asked one time, and the texts before it stay", async () => {
+  Object.assign(process.env, { PUBLIK_APP_TOKEN: "made-up", PUBLIK_INSTALL_SECRET: "a made-up secret of this test, 32 characters" });
+  const { sessionFrom, withCookies } = await import("../lib/publik/cookie-store.ts");
+  const { POST } = await import("../app/api/engine/[...path]/route.ts");
+  const { NextRequest } = await import("next/server.js");
+  const s = sessionFrom(new Request("https://gpthero.example/"));
+  await s.store.set(s.userId, { key: "k", installId: "i", claimed: true, checkedAt: Date.now(), activeAt: Date.now() });
+  const cookie = withCookies(s, new Response()).headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const text = "These are plain English words of a paper that a person wrote at home. ".repeat(6);
+  const batch = async (good) => {
+    let asked = 0;
+    const real = globalThis.fetch;
+    globalThis.fetch = async (url) => {
+      if (!String(url).includes("detect")) return Response.json({});
+      return ++asked <= good ? Response.json({ document: result.document }) : Response.json({ error: { type: "daily_cap_reached", message: "x" } }, { status: 429 });
+    };
+    try {
+      const body = JSON.stringify({ items: [1, 2, 3, 4].map((id) => ({ id: String(id), text })) });
+      const res = await POST(new NextRequest("https://gpthero.example/api/engine/detect/batch", { method: "POST", headers: { cookie, "content-type": "application/json" }, body }), { params: Promise.resolve({ path: ["detect", "batch"] }) });
+      return [res.status, asked, await res.json()];
+    } finally {
+      globalThis.fetch = real;
+    }
+  };
+  const [status, asked, none] = await batch(0);
+  assert.deepEqual([status, asked, none.error?.code], [429, 1, "daily_cap_reached"]);
+  const [ok, calls, some] = await batch(2);
+  assert.deepEqual([ok, calls, some.results.map((r) => r.ok)], [200, 3, [true, true, false, false]]);
+  assert.ok(some.results.slice(2).every((r) => r.error.code === "daily_cap_reached"));
+});
