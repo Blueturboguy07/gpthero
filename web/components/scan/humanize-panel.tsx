@@ -529,8 +529,9 @@ function GoOn({ run }: { run: HumanizerRun }) {
   const more = MAX_ROUNDS - run.round;
   const pays = hosted ? "uses credit" : "";
   const checked = !!run.best?.meaning;
+  // On a narrow phone the cost goes below the words of the button.
   const answer = (id: string, label: string, cost: string, onClick: () => void, variant: "dark" | "white") => (
-    <Button data-testid={id} variant={variant} size="md" className="w-full" onClick={onClick}>
+    <Button data-testid={id} variant={variant} size="md" className="h-auto! min-h-10 w-full flex-wrap gap-y-0! px-3! py-1.5" onClick={onClick}>
       {label} {cost ? <span className="text-[12px] font-normal">{cost}</span> : null}
     </Button>
   );
