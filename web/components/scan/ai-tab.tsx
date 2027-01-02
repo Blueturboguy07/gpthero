@@ -86,7 +86,8 @@ export function AiTab({
   // The simple view of a rewrite stands alone: the result of the old text waits behind its "Show details", or "Close".
   const run = useHumanizerRun();
   const details = useDetails();
-  const simple = !!run && !run.closed && !details && sameText(run.original, ctx.text);
+  const mine = !!run && !run.closed && sameText(run.original, ctx.text);
+  const simple = mine && !details;
 
   const builtIn: AiSegment[] = useMemo(() => {
     const vocabCount = result?.stats?.ai_vocab?.hits.length ?? 0;
@@ -129,7 +130,7 @@ export function AiTab({
     <div className="flex flex-col">
       <div className="flex flex-col gap-5 border-b border-line px-6 pb-6 pt-5">
         <div className="contents" hidden={simple}>
-          <ResultRating ctx={ctx} result={result} />
+          <ResultRating ctx={ctx} result={result} rewrite={mine && run.cursor > 0 ? run.versions[run.cursor].text : undefined} />
 
           <VerdictBlock result={result} />
         </div>
@@ -200,7 +201,7 @@ const NOTE_MAX = 280;
  * reason list. With a scan id (/scan, dashboard) each change writes one `ratings` row (never a label, never
  * text); elsewhere (writing studio) a rating is a local toast only.
  */
-function ResultRating({ ctx, result }: { ctx: ResultTabContext; result: DetectResult }) {
+function ResultRating({ ctx, result, rewrite }: { ctx: ResultTabContext; result: DetectResult; rewrite?: string }) {
   const { toast } = useToast();
   const recording = !!ctx.scanId;
   const consent = useConsent(recording);
@@ -312,7 +313,7 @@ function ResultRating({ ctx, result }: { ctx: ResultTabContext; result: DetectRe
             </span>
           </Tooltip>
         </div>
-        <ExportMenu text={ctx.text} result={result} />
+        <ExportMenu text={ctx.text} result={result} rewrite={rewrite} />
       </div>
       {open ? (
         <div

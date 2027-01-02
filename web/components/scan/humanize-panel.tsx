@@ -529,20 +529,19 @@ function GoOn({ run }: { run: HumanizerRun }) {
   const more = MAX_ROUNDS - run.round;
   const pays = hosted ? "uses credit" : "";
   const checked = !!run.best?.meaning;
+  // On a narrow phone the cost goes below the words of the button.
   const answer = (id: string, label: string, cost: string, onClick: () => void, variant: "dark" | "white") => (
-    <Button data-testid={id} variant={variant} size="md" className="w-full" onClick={onClick}>
+    <Button data-testid={id} variant={variant} size="md" className="h-auto! min-h-10 w-full flex-wrap gap-y-0! px-3! py-1.5" onClick={onClick}>
       {label} {cost ? <span className="text-[12px] font-normal">{cost}</span> : null}
     </Button>
   );
   return (
     <div data-testid="humanize-ask" role="status" className="rounded-lg bg-ai-75 px-3 py-3">
       <p className="text-[14px] font-semibold leading-5 text-ink">
-        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {run.round} rounds. Go on?
+        {long ? `Part ${run.part + 1} of ${run.parts.length}` : "This text"} still reads as {run.lastScan?.class === "mixed" ? "partly AI" : "AI"} after {run.round} rounds.
       </p>
       <p className="mt-1 text-[12px] leading-4 text-muted">
-        {more > 1 ? `Up to ${more} more rounds` : "One more round"} can run, and a round can take a minute or more. Then Claude checks the meaning
-        {hosted ? ". This check uses more credit than a round" : ""}. If you stop, you get the best version{checked ? "" : ", with or without this check"}. All versions stay
-        {run.part < run.parts.length - 1 ? ", and the parts after this one do not change" : ""}.
+        {more > 1 ? `Up to ${more} more rounds` : "One more round"} can run{hosted ? ", and the meaning check at the end uses the most credit" : ""}.
       </p>
       <div className="mt-3 flex flex-col gap-2">
         {answer("humanize-go-on", "Go on", pays, playRun, "dark")}
@@ -680,8 +679,8 @@ function IconButton({ label, onClick, disabled, children, testId }: { label: str
   );
 }
 
-/** Try again or Play, and Stop. `pause`: also Pause while the run works. */
-function RunButtons({ run, pause }: { run: HumanizerRun; pause?: boolean }) {
+/** Pause, Play or Try again, and Stop. */
+function RunButtons({ run }: { run: HumanizerRun }) {
   return (
     <div className="flex items-center gap-2">
       {run.status === "error" && run.error?.code === "text_too_long" ? null : run.status === "error" ? (
@@ -692,11 +691,11 @@ function RunButtons({ run, pause }: { run: HumanizerRun; pause?: boolean }) {
         <Button data-testid="humanize-play" variant="dark" size="sm" onClick={playRun} icon={<Play className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
           Play
         </Button>
-      ) : pause ? (
+      ) : (
         <Button data-testid="humanize-pause" variant="white" size="sm" onClick={pauseRun} icon={<Pause className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
           Pause
         </Button>
-      ) : null}
+      )}
       <Button data-testid="humanize-stop" variant="white" size="sm" onClick={stopRun} icon={<Square className="size-3" strokeWidth={2} fill="currentColor" aria-hidden />}>
         Stop
       </Button>
@@ -710,7 +709,7 @@ function Controls({ run }: { run: HumanizerRun }) {
   const atEnd = run.cursor === run.versions.length - 1;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {!ended && !run.asking ? <RunButtons run={run} pause /> : null}
+      {!ended && !run.asking ? <RunButtons run={run} /> : null}
       <div className="flex items-center gap-1.5">
         <IconButton testId="humanize-undo" label="Undo (previous version)" onClick={undo} disabled={atStart}>
           <Undo2 className="size-4" strokeWidth={1.75} />

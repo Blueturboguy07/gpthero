@@ -11,6 +11,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { useToast } from "@/components/ui/toast";
 import { examples as fetchExamples, errorMessage, extract } from "@/lib/scan/engine";
 import { startScan, type ScanKind } from "@/lib/scan/store";
+import { keepTyped, useTypedDraft } from "@/lib/scan/typed-draft";
 import type { ExampleText } from "@/lib/scan/types";
 import { NOT_ENGLISH, otherScript, wordCount } from "@/lib/scan/analysis";
 import type { InputKind } from "@/lib/scan/labels";
@@ -81,6 +82,11 @@ export function ScannerCard({
   // "Who wrote this text?" is asked on /scan after the result (who-wrote-dialog.tsx), not on this card.
   const [inputKind, setInputKind] = useState<InputKind>("paste");
   const publik = usePublik();
+  // A reload, the logo and the link in the dashboard: the words are there again. The scan takes them along (openResult).
+  useTypedDraft("scanner", text, inputKind, (d) => {
+    setText(d.text);
+    setInputKind((d.of as InputKind) ?? "paste");
+  });
 
   useEffect(() => {
     let alive = true;
@@ -158,10 +164,14 @@ export function ScannerCard({
     if (publik.hosted && !(await publik.requireSignIn())) return;
     setError(null);
     setBusy(true);
+    const openResult = () => {
+      keepTyped("scanner", "");
+      router.push(resultHref);
+    };
     let moved = false;
     const timer = setTimeout(() => {
       moved = true;
-      router.push(resultHref);
+      openResult();
     }, 1500);
     const rec = await startScan({
       text,
@@ -181,7 +191,7 @@ export function ScannerCard({
         toast({ kind: "error", message: rec.error?.message || "The scan failed.", action: { label: "Try again", onClick: () => void scan() } });
       return;
     }
-    router.push(resultHref);
+    openResult();
   };
 
   return (

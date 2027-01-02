@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, Download, FileText, Loader2, Plus, Sparkles, Upload, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GPTHeroMark } from "@/components/site/wordmark";
-import { extract, errorMessage } from "@/lib/scan/engine";
+import { extract, errorMessage, isDailyLimit } from "@/lib/scan/engine";
 import { getReviewer, runReview, studioError } from "@/lib/writing-studio/api";
 import { handoff, takeHandoff } from "@/lib/writing-studio/draft";
 import type { ReviewResult, Reviewer } from "@/lib/writing-studio/types";
@@ -117,7 +117,11 @@ export function GradePapers({ initialReviewerId }: { initialReviewerId?: string 
         const r = await runReview({ text: d.text, reviewer });
         update(d.id, { status: "done", result: r, seconds: Math.round((Date.now() - t0) / 1000) });
       } catch (e) {
-        update(d.id, { status: "error", error: studioError(e) });
+        if (isDailyLimit(e)) {
+          stop.current = true;
+          setMsg(studioError(e));
+          update(d.id, { status: "ready" });
+        } else update(d.id, { status: "error", error: studioError(e) });
       }
     }
     setRunning(false);
@@ -163,7 +167,7 @@ export function GradePapers({ initialReviewerId }: { initialReviewerId?: string 
               <span className="text-[22px] font-medium">1</span> Choose your assignment
             </h2>
             <div className="mt-3 flex flex-wrap items-center gap-2">
-              <label className="relative min-w-0 flex-1">
+              <label className="relative min-w-0 flex-1 max-sm:basis-full">
                 <span className="sr-only">Assignment</span>
                 <select
                   value={reviewer?.id ?? ""}

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Copy, Download, FileJson, Printer, Upload } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
+import { useCopyText } from "./copy-text";
 import { classPercents, pct, verdictFor } from "@/lib/scan/analysis";
 import type { DetectResult } from "@/lib/scan/types";
 import { isHostedClient } from "@/lib/publik/client";
@@ -39,9 +40,12 @@ function download(name: string, content: string, type: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Copy summary and Export (download a report) outline pills. */
-export function ExportMenu({ text, result }: { text: string; result: DetectResult }) {
+/** Copy summary and Export (download a report) outline pills. While the document shows a version of the humanizer
+ *  (`rewrite`), Copy gives this text: the summary is about the text before it. */
+export function ExportMenu({ text, result, rewrite }: { text: string; result: DetectResult; rewrite?: string }) {
   const { toast } = useToast();
+  const copy = useCopyText();
+  const copyName = rewrite === undefined ? "Copy summary" : "Copy the new text";
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -68,7 +72,7 @@ export function ExportMenu({ text, result }: { text: string; result: DetectResul
   const stamp = new Date().toISOString().slice(0, 10);
   return (
     <div className="flex items-center gap-2" ref={ref}>
-      <button type="button" className={pill} onClick={copySummary} aria-label="Copy summary" title="Copy a short summary of the result">
+      <button type="button" className={pill} onClick={() => void (rewrite === undefined ? copySummary() : copy(rewrite))} aria-label={copyName} title={rewrite === undefined ? "Copy a short summary of the result" : copyName}>
         <Copy className="size-4" strokeWidth={1.5} /> <span className="max-sm:sr-only">Copy</span>
       </button>
       <div className="relative">

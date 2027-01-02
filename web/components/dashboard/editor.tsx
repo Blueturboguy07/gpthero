@@ -10,14 +10,14 @@ import { HANDOFF_KEY } from "@/components/scan/source-tabs";
 import { cn } from "@/lib/cn";
 import { api } from "@/lib/dashboard/client";
 import { countWords, fmtNum } from "@/lib/dashboard/format";
+import { DRAFT_KEY } from "@/lib/dashboard/draft";
 import { availability, runScan, type Availability, type RunProgress } from "@/lib/dashboard/scans";
 import { MAX_TEXT_CHARS, type FeatureKey } from "@/lib/dashboard/types";
-import { extract, errorMessage } from "@/lib/scan/engine";
+import { dailyLimitMessage, extract, errorMessage, isDailyLimit } from "@/lib/scan/engine";
 import { useDashboard } from "./context";
 import { ScanPanel } from "./scan-panel";
 
 const MIN_CHARS = 250;
-const DRAFT_KEY = "litmus:dashboard-draft";
 /** Typing that pauses less than this joins the same undo step (up to BURST_MAX_MS in total). */
 const BURST_GAP_MS = 1000;
 const BURST_MAX_MS = 5000;
@@ -137,6 +137,7 @@ export function NewScanEditor() {
       const sel = selected.length ? selected : (["ai"] as FeatureKey[]);
       let done = 0;
       const failed: string[] = [];
+      let limit = false;
       setScanning(true);
       for (const [i, f] of files.entries()) {
         setBatchLabel(`File ${i + 1} of ${files.length}`);
@@ -144,20 +145,24 @@ export function NewScanEditor() {
           const r = await extract(f);
           if (r.text.trim().length < MIN_CHARS) throw new Error("Fewer than 250 characters.");
           if (r.text.length > MAX_TEXT_CHARS) throw new Error(`More than ${fmtNum(MAX_TEXT_CHARS)} characters.`);
-          const result = await runScan(r.text, sel);
+          const result = await runScan(r.text, sel, (p) => void (limit ||= !!p.dailyLimit));
           await api.saveScan({ title: f.name.replace(/\.[^.]+$/, ""), text: r.text, selected: sel, result });
           done++;
         } catch (e) {
-          failed.push(`${f.name}: ${errorMessage(e)}`);
+          if (isDailyLimit(e)) limit = true;
+          else failed.push(`${f.name}: ${errorMessage(e)}`);
         }
+        if (limit) break;
       }
       setScanning(false);
       setBatchLabel(null);
       await refresh();
-      if (failed.length) setError(`${failed.length} of ${files.length} files were not scanned. ${failed.join(" ")}`);
+      const missed = files.length - done;
+      const why = [missed && `${missed} of ${files.length} files were not scanned.`, ...failed, limit && dailyLimitMessage()].filter(Boolean);
+      if (why.length) setError(why.join(" "));
       if (done) {
         toast({ kind: "success", message: `${done} of ${files.length} files scanned and saved.` });
-        if (!failed.length) router.push("/dashboard/scans");
+        if (!why.length) router.push("/dashboard/scans");
       }
     } catch (e) {
       setError(errorMessage(e));

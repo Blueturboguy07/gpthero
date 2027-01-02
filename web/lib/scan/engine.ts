@@ -110,6 +110,9 @@ export async function loadedFeatures(force = false): Promise<Set<string>> {
   }
 }
 
+/** The daily limit of publik: no other text of a list gets an answer today, so the list stops and says it one time. */
+export const isDailyLimit = (e: unknown) => e instanceof EngineError && e.code === "daily_cap_reached";
+
 /** publik counts a day in UTC. The page names the day and the time of the person, which stay true after a reload. */
 export function dailyLimitMessage(now = new Date()): string {
   const next = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));

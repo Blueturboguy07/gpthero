@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BarChart3, BookOpen, Code2, FolderOpen, HelpCircle, MessageSquare, MoreHorizontal, Plus, Settings, Sparkles, Mail, Wand2 } from "lucide-react";
 import { GPTHeroMark } from "@/components/site/wordmark";
 import { cn } from "@/lib/cn";
+import { toHumanizer } from "@/lib/dashboard/draft";
 import { useDashboard } from "./context";
 import { BUG_REPORT_URL } from "@/components/site/nav";
 
@@ -45,7 +46,7 @@ const MORE: { href: string; label: string; text: string; icon: ReactNode }[] = [
 
 export function Sidebar() {
   const path = usePathname();
-  const { railOpen, setRailOpen } = useDashboard();
+  const { railOpen, setRailOpen, ready } = useDashboard();
   const [more, setMore] = useState(false);
   const moreRef = useRef<HTMLLIElement>(null);
   useEffect(() => {
@@ -62,7 +63,7 @@ export function Sidebar() {
 
   return (
     <>
-      {railOpen && <div className="fixed inset-0 z-30 bg-black/20 sm:hidden" onClick={() => setRailOpen(false)} aria-hidden />}
+      {railOpen && ready && <div className="fixed inset-0 z-30 bg-black/20 sm:hidden" onClick={() => setRailOpen(false)} aria-hidden />}
       <aside
         data-testid="sidebar"
         aria-hidden={!railOpen}
@@ -70,7 +71,7 @@ export function Sidebar() {
         className={cn(
           "z-40 h-svh shrink-0 overflow-hidden bg-white/40 shadow-[inset_-1px_0_0_0_#e9e9e9] transition-[width] duration-300 ease-in-out",
           "max-sm:fixed max-sm:left-0 max-sm:top-0 max-sm:bg-paper sm:sticky sm:top-0",
-          railOpen ? "w-[72px]" : "w-0",
+          railOpen ? cn("w-[72px]", !ready && "max-sm:hidden") : "w-0",
         )}
       >
         <div className="flex h-full w-[72px] flex-col items-center gap-1 overflow-y-auto py-1 scrollbar-none sm:gap-2">
@@ -96,7 +97,7 @@ export function Sidebar() {
           <nav aria-label="Navigation sidebar" className="flex w-full flex-1 flex-col">
             <ul className="flex flex-1 flex-col items-center gap-1 sm:gap-2">
               <li>
-                <RailItem href="/humanizer" label="Humanizer" tid="sidebar-humanizer" icon={<Wand2 className="size-5" strokeWidth={1.75} />} />
+                <RailItem href="/humanizer" label="Humanizer" tid="sidebar-humanizer" onClick={isNew ? toHumanizer : undefined} icon={<Wand2 className="size-5" strokeWidth={1.75} />} />
               </li>
               <li>
                 <RailItem href="/dashboard/scans" label="Scans" icon={<FolderOpen className="size-5" strokeWidth={1.75} />} active={isScans} onClick={close} />

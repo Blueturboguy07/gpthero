@@ -6,6 +6,7 @@ import { DetectorRingIcon, FeedbackPenIcon, PlagiarismDocIcon } from "@/componen
 import { cn } from "@/lib/cn";
 import { fmtNum } from "@/lib/dashboard/format";
 import type { RunProgress } from "@/lib/dashboard/scans";
+import { toHumanizer } from "@/lib/dashboard/draft";
 import { FEATURE_LABELS, type FeatureKey } from "@/lib/dashboard/types";
 import { useDashboard } from "./context";
 import { HostedText } from "@/components/publik/publik-provider";
@@ -82,7 +83,7 @@ export function ScanPanel({ selected, onToggle, available, words, scanning, prog
         </div>
         <p className="px-6 pb-4 text-center text-[14px] leading-5 text-muted" data-testid="scan-panel-humanizer">
           To rewrite a text, open the{" "}
-          <Link href="/humanizer" className="rounded-sm font-medium text-ink underline underline-offset-2 hover:opacity-70 focus-ring">
+          <Link href="/humanizer" onClick={toHumanizer} className="rounded-sm font-medium text-ink underline underline-offset-2 hover:opacity-70 focus-ring">
             Humanizer
           </Link>
           .
