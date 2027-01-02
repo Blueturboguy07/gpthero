@@ -680,8 +680,8 @@ function IconButton({ label, onClick, disabled, children, testId }: { label: str
   );
 }
 
-/** Try again or Play, and Stop. `pause`: also Pause while the run works. */
-function RunButtons({ run, pause }: { run: HumanizerRun; pause?: boolean }) {
+/** Pause, Play or Try again, and Stop. */
+function RunButtons({ run }: { run: HumanizerRun }) {
   return (
     <div className="flex items-center gap-2">
       {run.status === "error" && run.error?.code === "text_too_long" ? null : run.status === "error" ? (
@@ -692,11 +692,11 @@ function RunButtons({ run, pause }: { run: HumanizerRun; pause?: boolean }) {
         <Button data-testid="humanize-play" variant="dark" size="sm" onClick={playRun} icon={<Play className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
           Play
         </Button>
-      ) : pause ? (
+      ) : (
         <Button data-testid="humanize-pause" variant="white" size="sm" onClick={pauseRun} icon={<Pause className="size-3.5" strokeWidth={2} fill="currentColor" aria-hidden />}>
           Pause
         </Button>
-      ) : null}
+      )}
       <Button data-testid="humanize-stop" variant="white" size="sm" onClick={stopRun} icon={<Square className="size-3" strokeWidth={2} fill="currentColor" aria-hidden />}>
         Stop
       </Button>
@@ -710,7 +710,7 @@ function Controls({ run }: { run: HumanizerRun }) {
   const atEnd = run.cursor === run.versions.length - 1;
   return (
     <div className="flex flex-wrap items-center justify-between gap-2">
-      {!ended && !run.asking ? <RunButtons run={run} pause /> : null}
+      {!ended && !run.asking ? <RunButtons run={run} /> : null}
       <div className="flex items-center gap-1.5">
         <IconButton testId="humanize-undo" label="Undo (previous version)" onClick={undo} disabled={atStart}>
           <Undo2 className="size-4" strokeWidth={1.75} />

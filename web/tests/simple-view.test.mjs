@@ -65,11 +65,11 @@ beforeEach(() => {
   map.clear();
 });
 
-test("while it works: Working, the step in few words, the time and Stop. The text of the person stays", async () => {
+test("while it works: Working, the step in few words, the time, Pause and Stop. The text of the person stays", async () => {
   let answer;
   run.startRun({ original: ORIGINAL, stepFn: (req) => (req.step === "scan" ? new Promise((r) => (answer = r)) : engine("human")(req)) });
   while (!answer) await new Promise((r) => setTimeout(r, 1));
-  assert.match(words(panel()), /Working 0 s Show details .*Checking if the new text reads as human Stop/);
+  assert.match(words(panel()), /Working 0 s Show details .*Checking if the new text reads as human Pause Stop/);
   assert.doesNotMatch(words(panel()), DETAILS);
   assert.match(panel(), /<button[^>]*aria-expanded="false"[^>]*>Show details/);
   const live = /<div role="status".*?<\/div>/s.exec(panel())[0];
