@@ -173,3 +173,17 @@ test("a batch stops at the daily limit: publik is asked one time, and the texts 
   assert.deepEqual([ok, calls, some.results.map((r) => r.ok)], [200, 3, [true, true, false, false]]);
   assert.ok(some.results.slice(2).every((r) => r.error.code === "daily_cap_reached"));
 });
+
+// Report 3a0a6992: "where can i add my own api key", asked in the settings of the hosted site.
+test("the hosted settings say where an own API key works, and the local version does not show the line", async () => {
+  const { initPublik } = await import("../lib/publik/client.ts");
+  const { SubscriptionSettings } = await import("../components/dashboard/settings-subscription.tsx");
+  const { UsageSettings } = await import("../components/dashboard/settings-usage.tsx");
+  const pages = () => [SubscriptionSettings, UsageSettings].map((page) => renderToString(createElement(page)));
+  for (const html of pages()) assert.ok(!html.includes("API key of your own"));
+  initPublik(true, "");
+  for (const html of pages()) {
+    assert.match(html, /This website takes no API key of your own\./);
+    assert.match(html, /href="https:\/\/github\.com\/Blueturboguy07\/gpthero#run-it"/);
+  }
+});
