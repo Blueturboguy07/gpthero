@@ -393,7 +393,7 @@ export function ResultView({
             {documentHeader}
             {hz && simple ? (
               <p className="no-print mb-4 text-[12px] text-muted" data-testid="humanize-doc-header">
-                {hzEnded ? <span className="font-medium text-ink">{endWords(hz).title}</span> : "Your text. The new text shows here when it is ready."}
+                {hzEnded ? <span className="font-medium text-ink">{endWords(hz).title}</span> : hz.status === "running" ? "Your text. The new text shows here when it is ready." : "Your text. The humanizer waits for you in the Advanced tab."}
               </p>
             ) : hz ? (
               <div className="no-print mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted" data-testid="humanize-doc-header">
