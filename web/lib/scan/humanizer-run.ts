@@ -107,6 +107,8 @@ export interface Version {
   class?: DocClass;
   /** the meaning check of this version (of its part in a long text) */
   meaning?: Meaning;
+  /** the problems that this check left */
+  lost?: string[];
   /** the run ended with this version */
   best?: boolean;
 }
@@ -476,7 +478,7 @@ function apply(ans: StepAnswer) {
     if (!s.points?.length && ans.points?.length) patch.points = ans.points;
     patch.review = ans.review;
     const [before, after] = [joinParts(s.parts, s.bodies), joinParts(s.parts, bodies)];
-    versions = versions.map((v) => (v.text === after ? { ...v, meaning: patch.meaning } : v.text === before ? { ...v, meaning: "problem" } : v));
+    versions = versions.map((v) => (v.text === after ? { ...v, meaning: patch.meaning, lost: patch.lost } : v.text === before ? { ...v, meaning: "problem" } : v));
     if (changed && best?.body === prev) best = s.before ?? s.sure ?? null;
   }
   const now: HumanizerRun = { ...s, ...patch, bodies, versions, cursor, best };
@@ -542,6 +544,7 @@ function take(s: HumanizerRun, kept: Checked): Pick<HumanizerRun, "bodies" | "ve
     class: kept.class,
     ai_probability: kept.ai_probability,
     meaning: kept.meaning,
+    lost: kept.lost,
     ...(long ? { part: s.part } : {}),
   };
   return { bodies: now, versions: [...versions, version], cursor: cursor === versions.length - 1 ? cursor + 1 : cursor };

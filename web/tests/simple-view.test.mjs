@@ -115,6 +115,22 @@ test("a text that did not pass is never said to pass", async () => {
   assert.doesNotMatch(words(panel()), /\bpassed\b/);
 });
 
+test("a meaning problem that Claude did not repair shows with its words, without a press", async () => {
+  const problems = ["Missing: the price is 40 dollars", "The number 12 is missing."];
+  const stepFn = async (req) => (req.step === "review" ? { ...req, changed: false, lost: problems, points_total: 8, points_kept: 6 } : engine("human")(req));
+  const said = /Claude still found a problem\. Missing: the price is 40 dollars The number 12 is missing\. Copy this text/;
+  run.startRun({ original: ORIGINAL, stepFn });
+  await settled();
+  assert.match(words(panel()), said);
+  run.undo();
+  assert.doesNotMatch(words(panel()), /40 dollars/, "they belong to the version that Claude read");
+  // The same in a part of a long text.
+  run.startRun({ original: Array.from({ length: 12 }, (_, i) => `Part ${i}. ${"Many old words of a person. ".repeat(50)}`).join("\n\n"), stepFn });
+  await settled();
+  assert.ok(run.getRun().parts.length > 1);
+  assert.match(words(panel()), /Claude still found a problem\. .*Missing: the price is 40 dollars/);
+});
+
 test("an error, no credit and the daily limit say what to do, and Stop stays", async () => {
   const fails = [
     ["insufficient_credit", "", /Your balance is too low to go on .*Add credit to your publik balance, then press Try again\./],

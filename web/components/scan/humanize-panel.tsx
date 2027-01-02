@@ -583,7 +583,7 @@ function meaningEnd(run: HumanizerRun): string {
 }
 
 /** The end in plain words, about the version that shows: "passed" only when this version passed its own AI check. */
-export function endWords(run: HumanizerRun): { title: string; body: string; good?: boolean } {
+export function endWords(run: HumanizerRun): { title: string; body: string; good?: boolean; lost?: string[] } {
   const v = run.versions[run.cursor];
   const passed = run.outcome === "human";
   if (run.versions.length === 1) {
@@ -594,14 +594,17 @@ export function endWords(run: HumanizerRun): { title: string; body: string; good
   if (run.cursor === 0) return { title: "This is your original text", body: "The new text is under Show details." };
   if (run.parts.length > 1) {
     if (run.cursor < run.versions.length - 1) return { title: "This is an earlier version", body: "It has no AI check as a whole text." };
-    if (run.outcome !== "stopped") return { ...partsEnd(run), body: partsEnd(run).body + meaningEnd(run) };
-    return { title: `Stopped in part ${run.part + 1} of ${run.parts.length}`, body: "This is the best version so far. Not all parts passed the AI check." + meaningEnd(run) };
+    const lost = run.results.flatMap((r) => r.lost ?? []);
+    if (run.outcome !== "stopped") return { ...partsEnd(run), body: partsEnd(run).body + meaningEnd(run), lost };
+    return { title: `Stopped in part ${run.part + 1} of ${run.parts.length}`, body: "This is the best version so far. Not all parts passed the AI check." + meaningEnd(run), lost };
   }
   const meaning = v.meaning === "problem" ? "Check the meaning: Claude still found a problem." : v.meaning ? "" : `${meaningLine(v)}.`;
   const words = (...w: (string | false | undefined)[]) => w.filter(Boolean).join(" ");
-  if (v.class === "human") return { title: "Your new text passed the AI check", body: meaning, good: true };
-  if (!v.class) return { title: "This text has no AI check yet", body: words("Scan this version to see if it reads as AI.", meaning) };
+  const { lost } = v;
+  if (v.class === "human") return { title: "Your new text passed the AI check", body: meaning, good: true, lost };
+  if (!v.class) return { title: "This text has no AI check yet", body: words("Scan this version to see if it reads as AI.", meaning), lost };
   return {
+    lost,
     title: "This text did not pass the AI check",
     body: words(`It still reads as ${v.class === "mixed" ? "partly AI" : "AI"}.`, v.best && "It is the best version that GPTHero made.", meaning),
   };
@@ -636,7 +639,8 @@ function EndResult({ run }: { run: HumanizerRun }) {
   return <ResultBox title={title} body={body + meaningEnd(run)} good={good} role="status" testId="humanize-result" />;
 }
 
-function ResultBox({ title, body, good, role, testId }: { title: string; body: string; good?: boolean; role?: string; testId?: string }) {
+/** `lost`: what Claude still found. The person must know it before the text is used. */
+function ResultBox({ title, body, good, lost, role, testId }: { title: string; body: string; good?: boolean; lost?: string[]; role?: string; testId?: string }) {
   return (
     <div data-testid={testId} className={cn("flex items-start gap-2.5 rounded-lg px-3 py-2.5", good ? "bg-human-75" : "bg-ai-75")} role={role}>
       {good ? (
@@ -649,6 +653,11 @@ function ResultBox({ title, body, good, role, testId }: { title: string; body: s
       <span className="min-w-0">
         <span className="block text-[14px] font-semibold leading-5 text-ink">{title}</span>
         {body ? <span className="block text-[12px] leading-4 text-muted">{body}</span> : null}
+        {lost?.map((line, i) => (
+          <span key={i} className="mt-1 block break-words text-[12px] leading-4 text-ink">
+            {line}
+          </span>
+        ))}
       </span>
     </div>
   );
