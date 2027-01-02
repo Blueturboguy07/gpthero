@@ -18,6 +18,7 @@ import { useHosted } from "@/components/publik/publik-provider";
 import { leaveRun, openRun, sameText, stepLabel, useHumanizerRun } from "@/lib/scan/humanizer-run";
 import { changedRanges, changedWordCount } from "@/lib/scan/word-diff";
 import { AiTab, sentenceMarks } from "./ai-tab";
+import { useCopyText } from "./copy-text";
 import { EditableHighlightedText, applySteps, diffStep, pushStep, type EditStep, type EditableTextHandle } from "./editable-text";
 import { HighlightedText } from "./highlighted-text";
 import { HumanizeDock } from "./humanize-button";
@@ -266,14 +267,7 @@ export function ResultView({
       : tab;
   const legend = LEGENDS[legendKey] || [];
 
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(docText);
-      toast({ kind: "success", message: "Text copied." });
-    } catch {
-      toast({ kind: "error", message: "Copy failed. Your browser blocked the clipboard." });
-    }
-  };
+  const copy = useCopyText();
 
   const docClass = result?.document.class;
   const dockClass = humanizeDock && status === "done" && !kept && (docClass === "ai" || docClass === "mixed") ? docClass : null;
@@ -463,7 +457,7 @@ export function ResultView({
           </div>
         </div>
         <div className="no-print flex h-10 shrink-0 items-center gap-1 border-t border-line bg-white px-3 text-muted">
-          <ToolButton label="Copy text" onClick={copy}>
+          <ToolButton label="Copy text" onClick={() => void copy(docText)}>
             <Copy className="size-4" />
           </ToolButton>
           <span className="mx-1 h-5 w-px bg-line" />
