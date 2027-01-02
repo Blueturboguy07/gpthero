@@ -58,6 +58,9 @@ test("the server answers what is left, and never the key", async () => {
   assert.deepEqual(await say(json(onPlan(2.08 * M))), ["74% of your plan left", "ok", day]);
   assert.deepEqual(await say(json(onPlan(7.95 * M))), ["1% of your plan left", "low", `${few} ${day}`]);
   assert.deepEqual((await say(json(onPlan(7.99 * M))))[0], "under 1% of your plan left");
+  // 100% only when nothing is used, as on publik's pages.
+  assert.deepEqual((await say(json(onPlan(0))))[0], "100% of your plan left");
+  assert.deepEqual((await say(json(onPlan(0.03 * M))))[0], "99% of your plan left");
   assert.deepEqual(await say(json(onPlan(8 * M))), ["0% of your plan left", "empty", `${none} Add credit to go on now. ${day}`]);
   assert.deepEqual(await say(json(onPlan(9 * M, { balance_micros: 2 * M, pack: { remaining_micros: 2 * M } }))), ["0% of your plan left", "ok", `Your extra credit pays now. ${day}`]);
   assert.deepEqual(await say(json(onPlan(M, { balance_micros: 9 * M, grant: { remaining_micros: 2 * M } }))), ["88% of your plan left", "ok", `You also have extra credit. ${day}`]);

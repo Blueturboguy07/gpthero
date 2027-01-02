@@ -12,10 +12,10 @@ export interface Balance extends Left {
   url: string | null;
 }
 
-/** The words of publik's own pages: whole percent, and "under 1%" for a share that is not zero. */
+/** The words of publik's own pages: whole percent, "under 1%" for a share that is not zero, 100% only when nothing is used. */
 function share(x: number): string {
   const p = Math.round(Math.min(1, Math.max(0, x)) * 100);
-  return p === 0 && x > 0 ? "under 1%" : `${p}%`;
+  return p === 0 && x > 0 ? "under 1%" : p === 100 && x < 1 ? "99%" : `${p}%`;
 }
 
 export function balanceWords(b: Balance): string {
