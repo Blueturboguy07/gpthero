@@ -107,3 +107,11 @@ test("a text on the dashboard goes along to the Humanizer, and stays on the dash
   open("/dashboard/settings");
   assert.equal(links.get("/humanizer"), undefined);
 });
+
+test("a phone never shows the open menu before the page knows its width", async () => {
+  const { Sidebar } = await import("../components/dashboard/sidebar.tsx");
+  const { DashboardProvider } = await import("../components/dashboard/context.tsx");
+  const first = html(createElement(DashboardProvider, { initialRailOpen: true }, createElement(Sidebar)), "/dashboard/settings");
+  assert.doesNotMatch(first, /fixed inset-0/, "no grey cover");
+  assert.match(/<aside[^>]*>/.exec(first)[0], /max-sm:hidden/);
+});

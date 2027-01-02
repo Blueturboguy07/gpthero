@@ -9,6 +9,8 @@ interface Ctx {
   loaded: boolean;
   refresh: () => Promise<void>;
   railOpen: boolean;
+  /** the page knows its width now: before it, a phone must not show the open rail */
+  ready: boolean;
   setRailOpen: (v: boolean | ((p: boolean) => boolean)) => void;
   docTitle: string;
   setDocTitle: (t: string) => void;
@@ -27,6 +29,7 @@ export function DashboardProvider({ children, initialRailOpen }: { children: Rea
   const [summary, setSummary] = useState<Summary>(EMPTY);
   const [loaded, setLoaded] = useState(false);
   const [railOpen, setRailOpen] = useState(initialRailOpen);
+  const [ready, setReady] = useState(false);
   const [docTitle, setDocTitle] = useState("");
 
   const refresh = useCallback(async () => {
@@ -41,14 +44,15 @@ export function DashboardProvider({ children, initialRailOpen }: { children: Rea
     // Load after the first paint (no synchronous setState in the effect).
     const t = window.setTimeout(() => {
       if (window.innerWidth < 640) setRailOpen(false); // on a phone the open rail covers the page
+      setReady(true);
       void refresh();
     }, 0);
     return () => window.clearTimeout(t);
   }, [refresh]);
 
   const value = useMemo(
-    () => ({ summary, loaded, refresh, railOpen, setRailOpen, docTitle, setDocTitle }),
-    [summary, loaded, refresh, railOpen, docTitle],
+    () => ({ summary, loaded, refresh, railOpen, setRailOpen, ready, docTitle, setDocTitle }),
+    [summary, loaded, refresh, railOpen, ready, docTitle],
   );
   return <DashCtx.Provider value={value}>{children}</DashCtx.Provider>;
 }
